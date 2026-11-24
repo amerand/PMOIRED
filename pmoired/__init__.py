@@ -4314,12 +4314,13 @@ def _getTfParamsOI(oi, obs=None, order=None):
         obs = oi["fit"]["obs"]
     # print('obs:', obs)
     res = {}
-    ext = {"V2": "OI_VIS2", "|V|": "OI_VIS", "T3PHI": "OI_T3"}
+    ext = {"V2": "OI_VIS2", "|V|": "OI_VIS", "T3PHI": "OI_T3", 
+           'PHI':'OI_VIS', 'DPHI':'OI_VIS'}
     ext = {k: ext[k] for k in obs if k in ext}
 
     for e in ext:
         for k in oi[ext[e]]:
-            if e=='T3PHI':
+            if 'PHI' in e:
                 res["#TF_" + e + "_" + k + "_+0"] = 0.01
                 if e in order:
                     for i in range(order[e]):
