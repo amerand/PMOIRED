@@ -1,5 +1,6 @@
 import os
 from urllib.request import urlopen
+from urllib.error import URLError
 import numpy as np
 
 this_dir, this_filename = os.path.split(__file__)
@@ -116,10 +117,16 @@ def getClosestModel(
 
     if not os.path.exists(localfilename):
         if verbose:
-            print("downloading and creating", localfilename)
-        with open(localfilename, "w") as f:
-            for l in urlopen(rossTable[modeltype][_i]).readlines():
-                f.write(l.decode())
+            print("downloading and creating", localfilename, "...")
+            print("   ", rossTable[modeltype][_i])
+        try:
+            with open(localfilename, "w") as f:
+                for l in urlopen(rossTable[modeltype][_i], timeout=10).readlines():
+                    f.write(l.decode())
+        except URLError:
+            print('\033[41mfailed to retrieve data from Vizier!\033[0m')
+            os.remove(localfilename)
+            return None 
     else:
         if verbose:
             print(localfilename, "already exists")
@@ -136,6 +143,9 @@ def readFile(filename, band=None, component=None, verbose=False):
     https://cdsarc.u-strasbg.fr/viz-bin/qcat?J/A+A/556/A86
     """
     global rossTable, rossFilesSph, rossFilesPla, _data, _i
+    if filename is None or not os.path.exists(filename):
+        raise ValueError('file is None or does not exists')
+        return None
     # -- read file:
     if verbose:
         print("opening", filename)
