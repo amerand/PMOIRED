@@ -67,7 +67,7 @@ __versions__ = {
     "astroquery": astroquery.__version__,
     "matplotlib": matplotlib.__version__,
 }
-_aknowledge = {'JSDC':True, 'PMOIRED':True}
+_acknowledge = {'JSDC':True, 'PMOIRED':True}
 
 # -- not required for the core module, but could be good to debug
 try:
@@ -145,11 +145,11 @@ class OI:
 
         See Also: addData, load, save
         """
-        if _aknowledge['PMOIRED']:
+        if _acknowledge['PMOIRED']:
             print('\033[97m-- Please aknowledge the use of PMOIRED', '-'*11)
             print(r'https://github.com/amerand/PMOIRED#using-and-quoting-pmoired')
             print('-'*51, '\033[0m')
-            _aknowledge['PMOIRED'] = False
+            _acknowledge['PMOIRED'] = False
 
         self.debug = debug
         # -- last best fit to the data
@@ -3932,7 +3932,7 @@ class OI:
             the JMDC catalogue. \footnote{JSDC available at http://www.jmmc.fr/jsdc}
         
         """
-        global _aknowledge
+        global _acknowledge
 
         bands = {'B':.445, 'V':.551, 'R':.658, 'I':0.806, 'J':1.22, 
                  'H':1.63, 'K':2.19, 'L':3.45, 'M':4.75, 'N':10.5}
@@ -3946,13 +3946,13 @@ class OI:
             try:
                 V = Vizier.query_object(name, catalog="II/346")
                 res[band+',ud'] = V[0]['UDD'+band][0]
-                if _aknowledge['JSDC']:
+                if _acknowledge['JSDC']:
                     print('\033[97m-- Please aknowledge the use of the JSDC to estimate the diameter! ', '-'*44)
                     print("This research has made use of the Jean-Marie Mariotti Center JSDC catalogue, "+
                           "which involves the JMDC catalogue. ")
                     print(r"\footnote{JSDC available at http://www.jmmc.fr/jsdc}")
                     print('-'*112, '\033[0m')
-                    _aknowledge['JSDC'] = False
+                    _acknowledge['JSDC'] = False
 
             except:
                 print('\033[91mwarning: could not find diameter in JSDC!\033[0m')
@@ -3969,7 +3969,6 @@ class OI:
             res.pop(k)
         return res
 
-
 def _computeSpectra(model, data, models):
     """
     model: dictionnary
@@ -3980,7 +3979,6 @@ def _computeSpectra(model, data, models):
         'flux COMP': dict per components
         'err flux COMP': error on flux
         ...
-
     """
     allWLc = []  # -- continuum -> absolute flux
     allWLs = []  # -- with spectral lines -> normalised flux
