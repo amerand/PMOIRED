@@ -3745,18 +3745,21 @@ def computeDiffPhiOI(
                         * np.abs(oi["OI_VIS"][k]["PHI"][i, :]),
                         err,
                     )
-                # -- ignore 0-errors
-                mask *= err > 0
+                # -- ignore 0-errors unless all 0 (simulated data)
+                if np.sum(err)>0:
+                    mask *= (err > 0)
             else:
                 err = None
 
+            print(f"{order=} {np.sum(mask)=}")
+
             if np.sum(mask) > order:
-                phi[mask] = np.unwrap(phi[mask], period=360)
-                if not err is None:
+                phi[mask] = np.unwrap(phi[mask]+180, period=360)-180
+                if not err is None and np.sum(err)>0:
                     c = np.polyfit(oi["WL"][mask], phi[mask], order, w=1 / err[mask])
                 else:
                     c = np.polyfit(oi["WL"][mask], phi[mask], order)
-                # print('debug:', np.mean(phi[mask]-np.polyval(c, oi['WL'][mask])))
+                print(f"{k=} -> {c=}")
                 data.append(phi - np.polyval(c, oi["WL"]))
             else:
                 if _checkEmpty:
@@ -3807,11 +3810,12 @@ def computeDiffPhiOI(
                             * np.abs(oi["OI_VIS"][k]["|V|"][i, :]),
                             verr,
                         )
-                    vmask *= verr > 0
+                    if np.sum(verr)>0:
+                        vmask *= verr > 0
                 else:
                     verr = None
                 if np.sum(vmask) > vorder:
-                    if not verr is None:
+                    if not verr is None and np.sum(verr)>0:
                         c = np.polyfit(
                             oi["WL"][vmask], vis[vmask], vorder, w=1 / verr[vmask]
                         )
@@ -3893,11 +3897,12 @@ def computeDiffPhiOI(
                             * np.abs(oi["OI_VIS2"][k]["V2"][i, :]),
                             verr,
                         )
-                    vmask *= verr > 0
+                    if np.sum(verr)>0:
+                        vmask *= verr > 0
                 else:
                     verr = None
                 if np.sum(vmask) > v2order:
-                    if not verr is None:
+                    if not verr is None and np.sum(verr)>0:
                         c = np.polyfit(
                             oi["WL"][vmask], vis[vmask], v2order, w=1 / verr[vmask]
                         )
