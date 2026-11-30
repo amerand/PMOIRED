@@ -17,7 +17,7 @@ from inspect import signature
 
 import astropy
 import astroquery
-from astroquery.vizier import Vizier
+#from astroquery.vizier import Vizier
 
 # import warnings
 # warnings.filterwarnings("ignore", category=RuntimeWarning)
@@ -884,8 +884,19 @@ class OI:
         self.data.pop(i2)
         return
 
-    def getTfParameters(self, order=None, obs=None,):
-        return _getTfParamsOI(self.data, obs=obs, order=order)
+    def getTfParameters(self, order=None, obs=None, withMJD=False):
+        tmp = _getTfParamsOI(self.data, obs=obs, order=order)
+        if withMJD is False:
+            return tmp
+        elif withMJD is True:
+            # -- average MJD of data
+            mjd = []
+            for d in self.data:
+                mjd.extend(list(d['MJD']))
+            return {k+'_%.4f'%np.mean(mjd):tmp[k] for k in tmp} 
+        else:
+            # TODO: use a list of MJD
+            pass
 
     def getESOPipelineParams(self, verbose=True):
         for i, d in enumerate(self.data):
@@ -3928,7 +3939,7 @@ class OI:
             if chi2 > chi2p:
                 return mp
         return m
-    def getJSDCdiameter(self, altName=None):
+    def getJSDCdiameter(self, altName=None, byCoordinate=False, server=None):
         """
         returns a multi band model of the calibrator using uniform disk diameters tabulated from JSDC.
 
@@ -3942,29 +3953,41 @@ class OI:
         """
         global _acknowledge
 
-        bands = {'B':.445, 'V':.551, 'R':.658, 'I':0.806, 'J':1.22, 
+        bands = {'B':0.445, 'V':0.551, 'R':0.658, 'I':0.806, 'J':1.22, 
                  'H':1.63, 'K':2.19, 'L':3.45, 'M':4.75, 'N':10.5}
         res = {}
+        if server is None:
+            server = astroquery.vizier.conf.server[0]
+        elif not server in astroquery.vizier.conf.server:
+            print('possible servers:', astroquery.vizier.conf.server)
+            server = astroquery.vizier.conf.server_list[0]
+
         for d in self.data:
             dist = np.array([np.abs(bands[k]-np.mean(d['WL'])) for k in bands])
             band = np.array(list(bands.keys()))[np.argmin(dist)]
             name = d['targname'].replace('_', ' ')
             if not altName is None:
                 name = altName
-            try:
-                V = Vizier.query_object(name, catalog="II/346")
-                res[band+',ud'] = V[0]['UDD'+band][0]
-                if _acknowledge['JSDC']:
-                    print('\033[97m-- Please aknowledge the use of the JSDC to estimate the diameter! ', '-'*44)
-                    print("This research has made use of the Jean-Marie Mariotti Center JSDC catalogue, "+
-                          "which involves the JMDC catalogue. ")
-                    print(r"\footnote{JSDC available at http://www.jmmc.fr/jsdc}")
-                    print('-'*112, '\033[0m')
-                    _acknowledge['JSDC'] = False
+            #try:
+            V = astroquery.vizier.Vizier.query_object(name, catalog="II/346", vizier_server=server)
+            res[band+',ud'] = V[0]['UDD'+band][0]
+            if _acknowledge['JSDC']:
+                print('\033[97m-- Please aknowledge the use of the JSDC to estimate the diameter! ', '-'*44)
+                print("This research has made use of the Jean-Marie Mariotti Center JSDC catalogue, "+
+                      "which involves the JMDC catalogue. ")
+                print(r"\footnote{JSDC available at http://www.jmmc.fr/jsdc}")
+                print('-'*112, '\033[0m')
+                _acknowledge['JSDC'] = False
+            # except:
+            #     print('\033[91mwarning: could not find diameter in JSDC for "%s" using R,K SBR!\033[0m'%name)
+            #     # -- average of R,K and V,K assuming coude guiding was entered as G rather than GRp
+            #     R, K = d['header']['ESO COU GUID MAG'], d['header']['ESO INS SOBJ MAG']
+            #     diam = 10**(0.1144*(R - K) + 0.5168 - 0.2*K)
 
-            except:
-                print('\033[91mwarning: could not find diameter in JSDC!\033[0m')
-                res[band+',ud'] = 0.
+            #     V, K = d['header']['ESO COU GUID MAG'], d['header']['ESO INS SOBJ MAG']
+            #     diam += 10**(0.0755*(R - K) + 0.5170 - 0.2*K)
+
+            #     res[band+',ud'] = diam/2
                 
             if not band+',range' in res:        
                 res[band+',range'] = (np.min(d['WL']), np.max(d['WL']))
@@ -4286,7 +4309,6 @@ def _checkPrior(prior):
         return False
     return True
 
-
 def _recsizeof(s):
     """
     recursive size (in Bytes) of s (useful for debugging!)
@@ -4327,15 +4349,15 @@ def _getTfParamsOI(oi, obs=None, order=None):
     for e in ext:
         for k in oi[ext[e]]:
             if 'PHI' in e:
-                res["#TF_" + e + "_" + k + "_+0"] = 0.01
+                res["#TF"+oi['insname'].replace('_', '')+'_' + e + "_" + k + "_+0"] = 0.01
                 if e in order:
                     for i in range(order[e]):
-                        res["#TF_" + e + "_" + k + "_+"+str(i+1)] = 0.01
+                        res["#TF"+oi['insname'].replace('_', '')+'_' + e + "_" + k + "_+"+str(i+1)] = 0.01
             else:
-                res["#TF_" + e + "_" + k + "_*0"] = 1.0
+                res["#TF"+oi['insname'].replace('_', '')+'_' + e + "_" + k + "_*0"] = 1.0
                 if e in order:
                     for i in range(order[e]):
-                        res["#TF_" + e + "_" + k + "_*"+str(i+1)] = 0.01
+                        res["#TF"+oi['insname'].replace('_', '')+'_' + e + "_" + k + "_*"+str(i+1)] = 0.01
     return res
 
 def GRAVITYfiberLoss(sep, D=8.2, wl=2.2e-6, verbose=False):
