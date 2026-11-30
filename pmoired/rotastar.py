@@ -25,21 +25,23 @@ with open(os.path.join(_dir_data, 'imudata.pckl'), 'rb') as f:
     _imuTeff = np.array([d['TEFF'] for d in _imudata])
     _imulogg = np.array([d['LOGG'] for d in _imudata])
 
-def RGcola(colat, Rpole, Mass, w, verbose=False):
+def RGcola(colat, Rpole, Mass, w, verbose=False, alpha_drot=0.0):
     """
     radius and effective gravity as function of colatitude (radians), 
-    Rpole in Rsol, Mass in Msol, w as omega/omegacrit.
+    Rpole in Rsol, Mass in Msol, w as omega/omegaCrit.
     -> R is in Rsol, logg log10(cgs), V in km/s, dR/dcolat in Rsol/rad
     return R, g/gpole, logg, velocity, dR/dcolat
+
+    alpha: differential rotation
     """
 
     # -- critical angular rotation rate 
     # https://arxiv.org/pdf/astro-ph/0603327, eq 13
-    Omegacrit = np.sqrt(8/27*CONST.G*(Mass*U.Msun).to(U.kg)/(Rpole*U.Rsun).to(U.m)**3) # in 1/s
-    Omega = w*Omegacrit
+    OmegaCrit = np.sqrt(8/27*CONST.G*(Mass*U.Msun).to(U.kg)/(Rpole*U.Rsun).to(U.m)**3) # in 1/s
+    Omega = w*OmegaCrit
 
     if verbose:
-        print(f"{Omegacrit=}")
+        print(f"{OmegaCrit=}")
     
     # -- https://arxiv.org/pdf/astro-ph/0603327, eq 12
     R = Rpole*np.ones(len(colat))
@@ -54,32 +56,40 @@ def RGcola(colat, Rpole, Mass, w, verbose=False):
         dR = 3*Rpole/(np.abs(w)*np.sin(colat+dcolat))*\
                 np.cos((np.pi + np.arccos(np.abs(w)*np.sin(colat+dcolat)))/3) - R
 
+    # -- differential latitudinal rotation from Reiners06 prescription
+    OmegaEff = Omega*(1 + alpha_drot*np.sin(np.pi/2-colat)**2)
+
     # -- based on eq 15
-    V = np.sin(colat)*(R*U.Rsun).to(U.km)*Omega # in km/s
+    V = np.sin(colat)*(R*U.Rsun).to(U.km)*OmegaEff # in km/s
+
     if verbose:
         print(f"{R.min()=}, {R.max()=}")
-        print(f"Veq = {(R.max()*U.Rsun).to(U.km)*Omega:.1f}")    
+        print(f"{alpha_drot=}: O/O_crit = {np.min(OmegaEff)/OmegaCrit:.3f} for colat={colat[np.argmin(OmegaEff)]*180/np.pi:.1f}º",
+              f"{np.max(OmegaEff)/OmegaCrit:.3f} for colat={colat[np.argmax(OmegaEff)]*180/np.pi:.1f}º")
 
+        print(f"Veq  = {(R.max()*U.Rsun).to(U.km)*Omega:.1f}")
+        # -- not real Vpolar, just checking of variation of omega is taken into account
+        #print(f"Vpol = {(R.max()*U.Rsun).to(U.km)*np.interp(0, colat, OmegaEff):.1f}")    
+        
     gpole = CONST.G*(Mass*U.Msun).to(U.kg)/(Rpole*U.Rsun).to(U.m)**2 
     if w==0:
         g = gpole + colat*0
     else:
         gr = -CONST.G*(Mass*U.Msun).to(U.kg)/(R*U.Rsun).to(U.m)**2 + \
-             (R*U.Rsun).to(U.m)*(Omega*np.sin(colat))**2
-        gc = (R*U.Rsun).to(U.m)*Omega**2*np.sin(colat)*np.cos(colat)
+             (R*U.Rsun).to(U.m)*(OmegaEff*np.sin(colat))**2
+        gc = (R*U.Rsun).to(U.m)*OmegaEff**2*np.sin(colat)*np.cos(colat)
         if verbose:
-            print(f"{gr.min()=}, {gr.max()=}")
-            print(f"{gc.min()=}, {gc.max()=}")
-
+            print(f"  {gr.min()=:.3f}, {gr.max()=:.3f}")
+            print(f"  {gc.min()=:.3f}, {gc.max()=:.3f}")
         g = np.sqrt(gr**2 + gc**2)
 
     if verbose:
-        print(f"{g.min()=}, {g.max()=}")
+        print(f"{g.min()=:.3f}, {g.max()=:.3f}")
 
     logg = np.log10((g.to(U.cm/U.s**2)).value)
     
     if verbose:
-        print(f"{logg.min()=}, {logg.max()=}")
+        print(f"{logg.min()=:.3f}, {logg.max()=:.3f}")
     
     # R is in Rsol, logg log10(cgs), V in km/s, dR/dcolat in Rsol/rad
     return R, g/gpole, logg, V.value, dR/dcolat
@@ -98,7 +108,7 @@ def normaliseV(x, y, z):
     return x/n, y/n, z/n
 
 def surface(N, Rpole, Mass, w, Tpole, incl=0, pa=0, beta=0.25, verbose=False, 
-            vpuls=0, vgamma=0, dist=None):
+            vpuls=0, vgamma=0, dist=None, alpha_drot=0.0):
     """
     N: number of co-latitudes (better of odd)
     Rpole: polar radius (in Rsun)
@@ -112,15 +122,20 @@ def surface(N, Rpole, Mass, w, Tpole, incl=0, pa=0, beta=0.25, verbose=False,
         for non radial, {(l,m):amplitude_km/s} or {(l,m):(amplitude_km/s, phase_in_lon_rad)}
         the l=0, m=0 is radial mode. Note that the phase is irrelevant for m=0!
     vgamma: radial velocity offset (km/s)
-
     dist: dispance in pc
+
+    alpha_drot: differential rotation parameter for Reiners06 prescription:
+        omega(lat) = omega_eq*alpha*sin(lat)**2
+        default is 0.0; alpha~0.2 for the Sun for example.
+        Note that this does not affect the shape of the star, only the velocity field!
+
     """
     res = {'colat':[], 'lon':[], 'dS':[], }
     C = np.linspace(0, np.pi, N)
     #C = np.linspace(np.pi/(2*N), np.pi-np.pi/(2*N), N)
     dcolat = np.mean(np.diff(C))
-    for c in C: # colatitude:
-        r ,_ ,_ ,_ ,_ = RGcola(np.array([c]), Rpole, Mass, w)
+    for c in C: # co-latitude:
+        r ,_ ,_ ,_ ,_ = RGcola(np.array([c]), Rpole, Mass, w, alpha_drot=alpha_drot)
         r = r[0]
         try:
             nl = max(int(2*N*np.sin(c)*r/Rpole), 1)
@@ -143,8 +158,11 @@ def surface(N, Rpole, Mass, w, Tpole, incl=0, pa=0, beta=0.25, verbose=False,
     res['dS'] = np.array(res['dS'])#[:,0]
     res['dS'] /= np.sum(res['dS'])
     
-    res['R'], res['g/gpole'], res['logg'], res['V'], res['dR/dcolat'] = RGcola(res['colat'], Rpole, Mass, w, verbose=verbose)
+    res['R'], res['g/gpole'], res['logg'], res['V'], res['dR/dcolat'] = \
+        RGcola(res['colat'], Rpole, Mass, w, verbose=verbose, alpha_drot=alpha_drot)
     
+    #print(f"{min(res['g/gpole'])} -> {max(res['g/gpole'])}")
+
     res['Teff'] = (Tpole*(res['g/gpole'])**beta).value
     if verbose:
         print(f"{res['Teff'].min()=}, {res['Teff'].max()=}")
@@ -574,9 +592,11 @@ def Vrota(u, v, wl, param, plot=False, fullOutput=False, imFov=None, imPix=None,
     - 'vpuls': optional pulsation velocity, in km/s (default=0) 
         or {'vamp 2 1': ,'lon0 2 1':} for l=2,m=1 non radial mode 
             in km/s for and and degrees for lon0
-
     - lines as "pline_0_wl0", "pline_0_gaussian", "pline_0_f" for rotating lines
     - "spectral grid":"phoenix" 
+
+    - 'alpha drot': differential rotation: alpha = (Omega_eq - Omega_pole)/Omega_eq
+        can be >0 or <0. 
 
     result: complex visibility (np.array of dimension N x M)
 
@@ -604,6 +624,12 @@ def Vrota(u, v, wl, param, plot=False, fullOutput=False, imFov=None, imPix=None,
         vgamma = param['vgamma']
     else:
         vgamma = 0
+
+    if 'alpha drot' in param:
+        alpha_drot = param['alpha drot']
+    else:
+        alpha_drot = 0
+    #print(f"{alpha_drot=}")
 
     V = {k:param[k] for k in param if k.startswith('vamp')}
     if len(V)>0:
@@ -643,7 +669,7 @@ def Vrota(u, v, wl, param, plot=False, fullOutput=False, imFov=None, imPix=None,
     if 'Req' in param or 'diameq' in param:
         # -- pole and equator:
         _colat = np.array([0, np.pi/2])
-        _R, _, _logg, _V, _ = RGcola(_colat, 1, mass, omega)
+        _R, _, _logg, _V, _ = RGcola(_colat, 1, mass, omega, alpha_drot=alpha_drot)
         if 'Req' in param:
             Rpole = Req/_R[1]*_R[0]
         elif 'diameq' in param:
@@ -654,7 +680,8 @@ def Vrota(u, v, wl, param, plot=False, fullOutput=False, imFov=None, imPix=None,
     # -- compute surface and physical parameters (Teff, logg, velocities)
     star = surface(Ncolat, Rpole, mass, omega, param['Tpole'], 
                    incl=param['incl']*np.pi/180, pa=param['projang']*np.pi/180, 
-                   beta=beta, vpuls=vpuls, verbose=False, dist=param['dist'], vgamma=vgamma)
+                   beta=beta, vpuls=vpuls, verbose=False, dist=param['dist'], 
+                   vgamma=vgamma, alpha_drot=alpha_drot)
 
     star['Rpole'] = Rpole
     star['Veq'] = np.max(np.abs(star['V']))
@@ -741,7 +768,7 @@ def Vrota(u, v, wl, param, plot=False, fullOutput=False, imFov=None, imPix=None,
                     cube[:,j,i] /= norm
                 else:
                     null +=1
-        print(f"null points: {100*null/(len(X)*len(Y)):.1f}%")           
+        #print(f"null points: {100*null/(len(X)*len(Y)):.1f}%")           
     else:
         _X, _Y, cube = None, None, None
 
