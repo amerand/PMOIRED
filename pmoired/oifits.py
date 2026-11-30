@@ -53,7 +53,7 @@ with open(pfile, 'rb') as f:
 def loadOI(filename, insname=None, targname=None, verbose=True,
            withHeader=False, medFilt=None, tellurics=None, debug=False,
            binning=None, useTelluricsWl=True, barycentric=False, ignoreCF=False,
-           wlOffset=0.0, orderedWl=True, autoFlat=True):
+           wlOffset=0.0, orderedWl=True, autoFlat=True, calibrated=None):
     """
     load OIFITS "filename" and return a dict:
 
@@ -99,7 +99,7 @@ def loadOI(filename, insname=None, targname=None, verbose=True,
                          medFilt=medFilt, tellurics=tellurics, targname=targname,
                          verbose=verbose, debug=debug, binning=binning,
                          useTelluricsWl=useTelluricsWl, barycentric=barycentric,
-                         wlOffset=wlOffset)
+                         wlOffset=wlOffset, calibrated=calibrated)
             if type(tmp)==list:
                 res.extend(tmp)
             elif type(tmp)==dict:
@@ -192,27 +192,36 @@ def loadOI(filename, insname=None, targname=None, verbose=True,
     if withHeader:
         res['header'] = h[0].header
 
-    calibrated = 'unknown' 
+    _calibrated = 'unknown' 
     if withHeader and 'VISCAL' in res['header']:
-        calibrated = res['header']['VISCAL']=='CALIBRATED'
+        _calibrated = res['header']['VISCAL']=='CALIBRATED'
     if withHeader and 'PRODCATG' in res['header'] and 'UNCALIBRATED' in res['header']['PRODCATG']:
-        calibrated = False
+        _calibrated = False
     if withHeader and 'ESO PRO CATG' in res['header'] and '_CALIBRATED' in res['header']['ESO PRO CATG']:
-        calibrated = True
+        _calibrated = True
 
     if verbose:
         print('loadOI: loading', res['filename'])
         print('  > insname:', '"'+insname+'"','targname:', '"'+targname+'"',
                 'pipeline:', '"'+res['pipeline']+'"', end=' ')
-        if calibrated==True:
+        if _calibrated==True:
             c = '\033[32m'
-        elif calibrated==False:
+        elif _calibrated==False:
             c = '\033[101m'
         else:
             c = '\033[35m'
-        print(f'calibrated: {c}{calibrated}\033[0m')
+        print(f'calibrated: {c}{_calibrated}\033[0m')
 
-    res['calibrated'] = calibrated
+    if calibrated is True and _calibrated is False:
+        if verbose:
+            print('  > IGNORING because of calibration status')
+        return None
+    if calibrated is False and _calibrated is True:
+        if verbose:
+            print('  > IGNORING because of calibration status')
+        return None
+    
+    res['calibrated'] = _calibrated
 
     # -- wavelength
     for hdu in h:

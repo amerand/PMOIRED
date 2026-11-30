@@ -113,6 +113,7 @@ class OI:
         debug=False,
         verbose=True,
         dMJD=None,
+        calibrated=None
     ):
         """
         filenames: is either a single file (str) or a list of OIFITS files (list
@@ -193,6 +194,7 @@ class OI:
                     binning=binning,
                     useTelluricsWl=useTelluricsWl,
                     wlOffset=wlOffset,
+                    calibrated=calibrated,
                 )
         else:
             self.data = []
@@ -402,6 +404,7 @@ class OI:
         verbose=True,
         useTelluricsWl=False,
         wlOffset=0.0,
+        calibrated=None,
     ):
         """
         add data to the existing ones:
@@ -428,6 +431,9 @@ class OI:
 
         verbose: default is True
 
+        calibrated: None (default) will load everything
+                    True will only load calibrated data
+                    False will only load uncalibrated data
         """
         filenames = oifits._globlist(filenames)
         if not type(filenames) == list or not type(filenames) == tuple:
@@ -445,8 +451,10 @@ class OI:
                 binning=binning,
                 useTelluricsWl=useTelluricsWl,
                 wlOffset=wlOffset,
+                calibrated=calibrated,
             )
         )
+        self.data = [d for d in self.data if not d is None]
         # -- force recomputation of images
         self.images = {}
         self.spectra = {}
