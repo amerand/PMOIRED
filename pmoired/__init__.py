@@ -16,7 +16,7 @@ import time
 from inspect import signature
 
 import astropy
-import astroquery
+import astroquery.vizier
 #from astroquery.vizier import Vizier
 
 # import warnings
@@ -3956,11 +3956,6 @@ class OI:
         bands = {'B':0.445, 'V':0.551, 'R':0.658, 'I':0.806, 'J':1.22, 
                  'H':1.63, 'K':2.19, 'L':3.45, 'M':4.75, 'N':10.5}
         res = {}
-        if server is None:
-            server = astroquery.vizier.conf.server[0]
-        elif not server in astroquery.vizier.conf.server:
-            print('possible servers:', astroquery.vizier.conf.server)
-            server = astroquery.vizier.conf.server_list[0]
 
         for d in self.data:
             dist = np.array([np.abs(bands[k]-np.mean(d['WL'])) for k in bands])
@@ -3968,26 +3963,30 @@ class OI:
             name = d['targname'].replace('_', ' ')
             if not altName is None:
                 name = altName
-            #try:
-            V = astroquery.vizier.Vizier.query_object(name, catalog="II/346", vizier_server=server)
-            res[band+',ud'] = V[0]['UDD'+band][0]
-            if _acknowledge['JSDC']:
-                print('\033[97m-- Please aknowledge the use of the JSDC to estimate the diameter! ', '-'*44)
-                print("This research has made use of the Jean-Marie Mariotti Center JSDC catalogue, "+
-                      "which involves the JMDC catalogue. ")
-                print(r"\footnote{JSDC available at http://www.jmmc.fr/jsdc}")
-                print('-'*112, '\033[0m')
-                _acknowledge['JSDC'] = False
-            # except:
-            #     print('\033[91mwarning: could not find diameter in JSDC for "%s" using R,K SBR!\033[0m'%name)
-            #     # -- average of R,K and V,K assuming coude guiding was entered as G rather than GRp
-            #     R, K = d['header']['ESO COU GUID MAG'], d['header']['ESO INS SOBJ MAG']
-            #     diam = 10**(0.1144*(R - K) + 0.5168 - 0.2*K)
+            try:
+                if not server is None:
+                    V = astroquery.vizier.Vizier(vizier_server=server).query_object(name, catalog="II/346")
+                else:                
+                    V = astroquery.vizier.Vizier.query_object(name, catalog="II/346")
 
-            #     V, K = d['header']['ESO COU GUID MAG'], d['header']['ESO INS SOBJ MAG']
-            #     diam += 10**(0.0755*(R - K) + 0.5170 - 0.2*K)
+                res[band+',ud'] = V[0]['UDD'+band][0]
+                if _acknowledge['JSDC']:
+                    print('\033[97m-- Please aknowledge the use of the JSDC to estimate the diameter! ', '-'*44)
+                    print("This research has made use of the Jean-Marie Mariotti Center JSDC catalogue, "+
+                          "which involves the JMDC catalogue. ")
+                    print(r"\footnote{JSDC available at http://www.jmmc.fr/jsdc}")
+                    print('-'*112, '\033[0m')
+                    _acknowledge['JSDC'] = False
+            except:
+                print('\033[91mwarning: could not find diameter in JSDC (%s) for "%s" using R,K SBR!\033[0m'%(astroquery.vizier.conf.server, name))
+                # -- average of R,K and V,K assuming coude guiding was entered as G rather than GRp
+                R, K = d['header']['ESO COU GUID MAG'], d['header']['ESO INS SOBJ MAG']
+                diamRK = 10**(0.1144*(R - K) + 0.5168 - 0.2*K)
 
-            #     res[band+',ud'] = diam/2
+                V, K = d['header']['ESO COU GUID MAG'], d['header']['ESO INS SOBJ MAG']
+                diamVK = 10**(0.0755*(R - K) + 0.5170 - 0.2*K)
+                print(f"{diamRK=} {diamVK=}")
+                res[band+',ud'] = 0.5*(diamRK + diamVK)
                 
             if not band+',range' in res:        
                 res[band+',range'] = (np.min(d['WL']), np.max(d['WL']))
