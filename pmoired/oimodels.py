@@ -31,6 +31,8 @@ import pmoired.dpfit as dpfit
 import pmoired.dw as dw
 import pmoired.oifits as oifits
 import pmoired.rotastar as rotastar
+import pmoired.phoenix as phoenix
+
 
 try:
     import pmoired.microprogress as microprogress
@@ -73,7 +75,7 @@ def Ssingle(oi, param, noLambda=False, allParams=None, debug=False):
         f += _param["f0"]
     elif "f" in _param:
         f += _param["f"]
-    elif not "spectrum" in _param and not any([x.startswith("fwvl") for x in _param]):
+    elif not "spectrum" in _param and not any([x.startswith("fwvl") for x in _param]) and not 'spectral grid' in _param:
         # -- no continuum is defined, assumes 1.0
         f += 1.0
     if debug:
@@ -196,8 +198,27 @@ def Ssingle(oi, param, noLambda=False, allParams=None, debug=False):
         f += np.interp(oi["WL"], X, Y)
         # f += scipy.interpolate.interp1d(X, Y, kind="quadratic", fill_value="extrapolate")(oi["WL"])
 
+    # -- PHEONIX stellar spectrum:
+    if "spectral grid" in _param.keys() and _param['spectral grid']=='phoenix':
+        if 'phoenix M/H' in _param:
+            mh = _param['phoenix M/H']
+        else:
+            mh = 0
+        if 'phoenix vrad' in _param: # in km/s
+            vrad = _param['phoenix vrad']
+        else:
+            vrad = 0
+        #print('Ssingle > phoenix', _param['phoenix Teff'], _param['phoenix logg'], mh, vrad, _param['phoenix mean flux'])
+        phoe = phoenix.interpolator(Teff=_param['phoenix Teff'], 
+                                    logg=_param['phoenix logg'], 
+                                    metal=mh, type='flux')
+
+        tmp = np.interp(oi['WL']*(1-vrad/2.998e5), phoenix._ip_data['WL'], phoe)
+
+        f += tmp/np.mean(tmp)*_param['phoenix mean flux']
+
     # == arbitrary, expressed as string ===================
-    if "spectrum" in _param.keys():
+    if "spectrum" in _param.keys() and '$WL' in _param["spectrum"]:
         sp = _param["spectrum"]
         sp = sp.replace("$WL", 'oi["WL"]')
         # while '$' in sp:
@@ -3751,15 +3772,13 @@ def computeDiffPhiOI(
             else:
                 err = None
 
-            print(f"{order=} {np.sum(mask)=}")
-
             if np.sum(mask) > order:
                 phi[mask] = np.unwrap(phi[mask]+180, period=360)-180
                 if not err is None and np.sum(err)>0:
                     c = np.polyfit(oi["WL"][mask], phi[mask], order, w=1 / err[mask])
                 else:
                     c = np.polyfit(oi["WL"][mask], phi[mask], order)
-                print(f"{k=} -> {c=}")
+                #print(f"{k=} -> {c=}")
                 data.append(phi - np.polyval(c, oi["WL"]))
             else:
                 if _checkEmpty:
