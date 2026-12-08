@@ -1,5 +1,5 @@
 import urllib.request
-import os
+import os, glob
 import numpy as np
 from astropy.io import fits
 import pickle
@@ -7,27 +7,26 @@ from scipy.ndimage import gaussian_filter1d
 
 URL = 'https://phoenix.astro.physik.uni-goettingen.de/data/HiResFITS/PHOENIX-ACES-AGSS-COND-2011'
 
-# -- where PHOENIX data are saved
-_dirdata = None
+# -- where PHOENIX data are saved: 
+_dirdata = os.path.join(os.path.expanduser('~'), '.pmrd', 'PHOENIX')
+
 allFiles, allLogg, allTeff, maxTeff, WL = None, None, None, None, None
+# -- this one is hard coded
+allMetal = np.array([-4, -3, -2, -1.5, -1, -0.5, 0, 0.5, 1.0])
 file_wavelength = 'WAVE_PHOENIX-ACES-AGSS-COND-2011.fits'
 
-def changeDataDirectory(newdirdata=None, verbose=True): 
-    global _dirdata, WL, file_wavelength, allFiles, allLogg, allTeff, maxTeff
+def setDataDirectory(newdirdata=None, verbose=True): 
+    global _dirdata, WL, file_wavelength, allFiles, allLogg, allTeff, maxTeff, allMetal
 
     if newdirdata is None:
-        if _dirdata is None:
-            # -- default value
-            newdirdata = os.path.join(os.path.expanduser('~'), '.pmrd', 'PHOENIX')
-        else:
-            newdirdata = _dirdata    
+        newdirdata = _dirdata    
         
     if not os.path.exists(newdirdata):
         if verbose:
             print('creating directory', newdirdata)
         os.mkdir(newdirdata)
         
-    # -- load         
+    # -- load wavelength         
     if not os.path.exists(os.path.join(newdirdata, file_wavelength)):
         if verbose:
             print('downloading', file_wavelength)
@@ -41,6 +40,7 @@ def changeDataDirectory(newdirdata=None, verbose=True):
             print('  done')
     if verbose:
         print('loading', os.path.join(newdirdata, file_wavelength))
+
     with fits.open(os.path.join(newdirdata, file_wavelength)) as h:
         WL = h[0].data*1e-4 # in um
 
@@ -49,11 +49,13 @@ def changeDataDirectory(newdirdata=None, verbose=True):
     if not os.path.exists(filename):
         if verbose:
             print('getting Teff/Logg grid')
-        allFiles = {0.0: getFilesList(0)}
-        allLogg = {0.0: np.array(sorted(set([k[1] for k in allFiles[0.0]])))}
-        allTeff = {0.0: np.array(sorted(set([k[0] for k in allFiles[0.0]])))}
-        # -- max Teff for a given logg
-        maxTeff = {0:{g:max([k[0] for k in allFiles[0.0] if k[1]==g]) for g in allLogg[0.0]}}
+        allFiles, allLogg, allTeff, maxTeff = {}, {}, {}, {}
+        for m in allMetal:
+            allFiles |= {m: getFilesList(m)}
+            allLogg |= {m: np.array(sorted(set([k[1] for k in allFiles[m]])))}
+            allTeff |= {m: np.array(sorted(set([k[0] for k in allFiles[m]])))}
+            # -- max Teff for a given logg
+            maxTeff |= {m:{g:max([k[0] for k in allFiles[m] if k[1]==g]) for g in allLogg[m]}}
         if verbose:
             print('  saving as', filename)
         with open(filename, 'wb') as h:
@@ -63,8 +65,20 @@ def changeDataDirectory(newdirdata=None, verbose=True):
             print('  loading', filename)
         with open(filename, 'rb') as h:
             allFiles, allLogg, allTeff, maxTeff = pickle.load(h)
-        
     _dirdata = newdirdata
+
+    grids = glob.glob(os.path.join(_dirdata, '*um-*um_R*.pckl'))
+    models = glob.glob(os.path.join(_dirdata, 'lte*.fits'))
+
+    if verbose :
+        print(f"{len(models)} found")
+        if len(grids):
+            print(f'found available grids in {__name__}._dirdata = {_dirdata}')
+            for g in grids:
+                print(' ', g)
+        else:
+            print('no grid found')
+
     return
 
 def file2Key(f, withMetal=False):
@@ -82,11 +96,33 @@ def file2Key(f, withMetal=False):
             k.append(-float(f.split('-')[2].split('.PH')[0]))
     return tuple(k)
 
-def makeFileName(Teff, logg, metal=0.0):
-    s = '-' if metal<=0 else '_'
+def makeFileName(Teff, logg, metal=0.0, verbose=False):
+    s = '-' if metal<=0 else '+'
     return f"lte{Teff:05.0f}-{logg:.2f}{s}{np.abs(metal):.1f}.PHOENIX-ACES-AGSS-COND-2011-HiRes.fits"
 
-def getFilesList(metal=0):
+def makeFileURL(Teff, logg, metal=0.0):
+    global URL
+    return URL+'/Z%s%.1f/'%('-' if metal<=0 else '%2B', np.abs(metal))+makeFileName(Teff, logg, metal)
+
+def getTeffLoggMetal(Teff, logg, metal=0.0, verbose=False, force=False):
+    global URL, _dirdata
+    filename = os.path.join(_dirdata, makeFileName(Teff, logg, metal))
+    if force or not os.path.exists(filename):
+        if verbose:
+            print('downloading...', end=' ')
+        url = makeFileURL(Teff, logg, metal)
+        if verbose:
+            print(url)
+        data = urllib.request.urlopen(url).read()
+        if verbose:
+            print('  writing', filename)
+        with open(filename, 'wb') as f:
+            f.write(data)
+        return filename
+    else:
+        return None
+
+def getFilesList(metal=0, verbose=False, retKeys=True):
     """
     get all files from https://phoenix.astro.physik.uni-goettingen.de/data/HiResFITS/PHOENIX-ACES-AGSS-COND-2011
 
@@ -96,12 +132,17 @@ def getFilesList(metal=0):
     if metal<=0:    
         url = URL+'/'+'Z-%.1f'%np.abs(metal)
     else:
-        url = URL+'/'+'Z+%.1f'%metal
-        
+        url = URL+'/'+'Z%2B'+'%.1f'%metal
+    if verbose:
+        print(f'{url=}')
+
     data = urllib.request.urlopen(url).read()
-    files = [l.split('href="')[1].split('"')[0] for l in data.decode().split('\n') if 'PHOENIX' in l and '.fits' in l]
-    # -- key by Teff, logg
-    return {file2Key(f):f for f in files}
+    files = [l.split('href="')[1].split('"')[0].replace('%2B', '+') for l in data.decode().split('\n') if 'PHOENIX' in l and '.fits' in l]
+    if retKeys:
+        # -- key by Teff, logg
+        return {file2Key(f):f for f in files}
+    else:
+        return files
    
 def continuum(WL, SP, width=15e-4):
     """
@@ -112,8 +153,8 @@ def continuum(WL, SP, width=15e-4):
         res[i] = np.max(SP[np.abs(WL-WL[i])<width/2])
     return res
 
-# -- default for CO bandheads for GRAVITY HR
-_ip_wlmin = 2.25
+# -- default for GRAVITY HR
+_ip_wlmin = 1.95
 _ip_wlmax = 2.42
 _ip_R = 9000 
 _ip_metal = 0.0
@@ -121,7 +162,38 @@ _ip_data = None
 
 def initInterpolator(wlmin=None, wlmax=None, R=None, metal=None, dirdata=None, verbose=True, 
     Tmin=None, Tmax=None, loggmin=None, loggmax=None, addFiles=None, savefile=None):
-    global _ip_wlmin, _ip_wlmax, _ip_R, _ip_metal, _ip_data, WL, _dirdata
+    """
+    will go through the PHOENIX models in 'dirdata' and will create a grid of models
+    to interpolate, and with store the in a save file (see below for default format).
+
+    wlmin, wlmax: wavelength range, in um
+    R: resolution BEFORE the wavelength kernel is applied! e.g. for GRAVITY in high resolution mode, 
+        the pixel resolution is ~8200 (~4000 when the wavelengtgh kernel of ~2 is taken into account)
+        for use at least 8200. 9000 is a good number.
+
+    metal: metalicity (default will be 0)
+
+    dirdata: where the models are
+
+    Tmin, Tmax: Teff range for creating grid (by default will use all the models found)
+    loggmin, loggmax: logg range for creating the grid (by default will use all the models found)
+
+    -or-
+
+    savefile: 'GRID_*met*_*wlmin*um_*wlmax*um_R*reso*.pckl'
+        met: metalicity 
+        wlmin, wlmax: min and max wavelength in microns
+        reso: resolution BEFORE the wavelength kernel is applied!
+
+    eg. for GRAVITY high resolution (R~4000, wl kernel~2):
+        GRID_-0.0_1.9500um-2.4200um_R9000.pckl
+
+    the first word (here GRID) can be whatether you like, but without '_'
+    """
+    global _ip_wlmin, _ip_wlmax, _ip_R, _ip_metal, _ip_data, WL, _dirdata, allMetal, allFiles
+
+    if verbose:
+        print('initInterpolator')
 
     if Tmin is None:
         Tmin = 0        
@@ -132,11 +204,14 @@ def initInterpolator(wlmin=None, wlmax=None, R=None, metal=None, dirdata=None, v
     if loggmax is None:
         loggmax = 1e6
 
-    if _dirdata is None:
-        changeDataDirectory(dirdata)
+    if not dirdata is None or allFiles is None:
+        setDataDirectory(dirdata)
 
     if not savefile is None and os.path.exists(os.path.join(_dirdata, savefile)):
         savefile = os.path.join(_dirdata, savefile)
+
+    # -- in case this is the first call and not files match the selection
+    getAtLeastOneFile = False
 
     if not savefile is None and os.path.exists(savefile):
         _ip_metal = float(os.path.basename(savefile).split('_')[1])
@@ -157,7 +232,10 @@ def initInterpolator(wlmin=None, wlmax=None, R=None, metal=None, dirdata=None, v
 
         savefile = 'GRID_'
         if _ip_metal is None:
-            _ip_metal = 0.0
+            if metal is None:
+                _ip_metal = 0.0
+            else:
+                _ip_metal = metal
             
         if _ip_metal<=0:
             savefile += '-%.1f_'%np.abs(_ip_metal)
@@ -166,6 +244,14 @@ def initInterpolator(wlmin=None, wlmax=None, R=None, metal=None, dirdata=None, v
 
         savefile += '%.4fum-%.4fum_R%.0f.pckl'%(_ip_wlmin, _ip_wlmax, _ip_R)
         savefile = os.path.join(_dirdata, savefile)
+        getAtLeastOneFile = True
+
+    # -- possible metalicities
+    M = np.array(allMetal)
+    _ip_metal = M[np.argmin(np.abs(_ip_metal-M))]
+
+    #if verbose:
+    #    print(f"{_ip_wlmin=} {_ip_wlmax=} {_ip_R=} {_ip_metal}")
 
     if _ip_data is None:
         _init = True
@@ -197,6 +283,24 @@ def initInterpolator(wlmin=None, wlmax=None, R=None, metal=None, dirdata=None, v
     files = os.listdir(_dirdata)
     files = [f for f in files if f.startswith('lte') and f.endswith('.fits') and file2Key(f, withMetal=True)[2]==_ip_metal]
 
+    if len(files)==0 and getAtLeastOneFile:
+        Teff, logg = 6500, 4.0
+        if not Tmin is None:
+            Teff = allTeff[_ip_metal][allTeff[_ip_metal]>=Tmin][0]
+        elif not Tmax is None:
+            Teff = allTeff[_ip_metal][allTeff[_ip_metal]<=Tmax][0]
+        if not loggmin is None:
+            logg = allLogg[_ip_metal][allLogg[_ip_metal]>=loggmin][0]
+        elif not loggmax is None:
+            logg = allLogg[_ip_metal][allLogg[_ip_metal]<=loggmax][0]
+        files.append(makeFileName(Teff, logg, _ip_metal))
+        if verbose:
+            print(f'adding default files {files=}')
+        getTeffLoggMetal(Teff, logg, _ip_metal)
+
+    # if verbose:
+    #     print(f"{files=}")
+
     _add = 0
     if not addFiles is None:
         files = [f for f in files if f in addFiles or os.path.join(_dirdata, f) in addFiles]
@@ -215,29 +319,30 @@ def initInterpolator(wlmin=None, wlmax=None, R=None, metal=None, dirdata=None, v
             _ip_data['flux'][k] = np.interp(_ip_data['WL'], WL[_ip_data['w']], _ip_data['flux'][k])
             _ip_data['nsp'][k] = np.interp(_ip_data['WL'], WL[_ip_data['w']], _ip_data['nsp'][k])
             _add += 1
-        # else:
-        #     print(k)
 
     if _add>0:
         if verbose:
             print('saving', savefile)
         with open(savefile, 'wb') as f:
             pickle.dump(_ip_data, f)
+    else:
+        if verbose:
+            print('no files added')
+
     return
         
 def interpolator(Teff, logg, metal=0, verbose=False, dirdata=None, type='nsp'):
     """
     type: 'flux' or 'nsp' for normalised spectrum (default)
     """
-    global allFiles, allLogg, allTeff, maxTeff, _ip_data, _dirdata
+    global allFiles, allLogg, allTeff, maxTeff, _ip_data, _dirdata, allMetal
 
-    if _dirdata is None:
-        changeDataDirectory(dirdata)
+    if not dirdata is None:
+        setDataDirectory(dirdata)
 
-    # -- possible metalicities:
-    M = [-4, -3, -2, -1.5, -1, -0.5, 0, 0.5, 1.0]
     # -- closest metalicity
-    m = M[np.argmin(np.abs(np.array(M)-metal))]
+    m = allMetal[np.argmin(np.abs(np.array(allMetal)-metal))]
+    #print(m, allFiles.keys())
     if not m in allFiles:
         allFiles[m] = getFilesList(m)
         allLogg[m] = {0.0: np.array(sorted(set([k[1] for k in allFiles[m]])))}
@@ -260,30 +365,38 @@ def interpolator(Teff, logg, metal=0, verbose=False, dirdata=None, type='nsp'):
     K = [(Teff1[0], logg1, m), (Teff1[1], logg1, m), (Teff2[0], logg2, m), (Teff2[1], logg2, m)]
     addAny = []
     for k in K:
-        filename = os.path.join(_dirdata, makeFileName(k[0], k[1], k[2]))
-        if not os.path.exists(filename):
-            if verbose:
-                print('downloading...', end=' ')
-            url = URL+'/Z%s%.1f/'%('-' if m<=0 else '+', np.abs(m))+makeFileName(k[0], k[1], k[2])
-            if verbose:
-                print(url)
-            data = urllib.request.urlopen(url).read()
-            if verbose:
-                print('  writing', filename)
-            with open(filename, 'wb') as f:
-                f.write(data)
-        addAny.append(filename)
+        filename = getTeffLoggMetal(k[0], k[1], k[2], verbose=verbose, force=False)
+        if not filename is None:
+            addAny.append(filename)
             
     if len(addAny) or _ip_data is None:
+        # if len(addAny):
+        #     print(' + adding file')
+        # if _ip_data is None:
+        #     print(' + empty _ip_data')
         initInterpolator(verbose=True, addFiles=addAny)
     
     if verbose:
         print(logg1, Teff1, logg2, Teff2)
+    try:
+        F1 = _ip_data[type][(Teff1[0], logg1)] + (Teff-Teff1[0])*\
+                    (_ip_data[type][(Teff1[1], logg1)]-_ip_data[type][(Teff1[0], logg1)])/(Teff1[1]-Teff1[0])
+    except:
+        F1 = None
+    try:
+        F2 = _ip_data[type][(Teff2[0], logg2)] + (Teff-Teff2[0])*\
+                    (_ip_data[type][(Teff2[1], logg2)]-_ip_data[type][(Teff1[0], logg2)])/(Teff2[1]-Teff2[0])
+    except:
+        F2 = None
 
-    F1 = _ip_data[type][(Teff1[0], logg1)] + (Teff-Teff1[0])*\
-                (_ip_data[type][(Teff1[1], logg1)]-_ip_data[type][(Teff1[0], logg1)])/(Teff1[1]-Teff1[0])
-    F2 = _ip_data[type][(Teff2[0], logg2)] + (Teff-Teff2[0])*\
-                (_ip_data[type][(Teff2[1], logg2)]-_ip_data[type][(Teff1[0], logg2)])/(Teff2[1]-Teff2[0])
-        
-    return F1 + (logg-logg1)*(F2-F1)/(logg2-logg1)
+    if not F1 is None:
+        if not F2 is None:
+            return F1 + (logg-logg1)*(F2-F1)/(logg2-logg1)
+        else:
+            return F1 
+    else:
+        if not F2 is None:
+            return F2
+        else:
+            return None
     
