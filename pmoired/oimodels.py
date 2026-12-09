@@ -199,7 +199,8 @@ def Ssingle(oi, param, noLambda=False, allParams=None, debug=False):
         # f += scipy.interpolate.interp1d(X, Y, kind="quadratic", fill_value="extrapolate")(oi["WL"])
 
     # -- PHEONIX stellar spectrum:
-    if "spectral grid" in _param.keys() and _param['spectral grid']=='phoenix':
+    if "spectral grid" in _param and _param['spectral grid']=='phoenix':
+        # -- single model
         if 'phoenix M/H' in _param:
             mh = _param['phoenix M/H']
         else:
@@ -1150,7 +1151,7 @@ def VsingleOI(
         # -- TEST
         # kt = list(oi['OI_VIS2'].keys())[0]
         # print('test', kt, np.abs(Vf(oi['OI_VIS2'][kt])))
-    elif "Rpole" in _param or "Tpole" in _param or 'diampole' in _param or 'diameq' in _param:
+    elif "rota Rpole" in _param or "rota Tpole" in _param or 'rota diampole' in _param or 'rota diameq' in _param:
         # -- rotating star
         if imFov is None:
             imN = None
@@ -1176,6 +1177,8 @@ def VsingleOI(
 
         # -- use usual spectrum and add photospheric lines
         flux[wwl] *= tmp[5]
+        if any(np.isnan(flux[wwl])):
+            print('NaNs detected in rotastar.Vrota')
 
         if not I is None:
             # print('shape', tmp[4].shape)
@@ -2709,6 +2712,9 @@ def VfromImageOI(oi):
                 "MJD": oi["OI_FLUX"][k]["MJD"],
                 "FLAG": oi["OI_FLUX"][k]["FLAG"],
             }
+            if "MJD2" in oi["OI_FLUX"][k]:
+                oi['IM_FLUX'][k]['MJD2'] = oi["OI_FLUX"][k]["MJD2"]
+
     oi = computeT3fromVisOI(oi)
     oi = computeDiffPhiOI(oi)
     if "OI_FLUX" in oi:
@@ -3970,7 +3976,6 @@ def computeDiffPhiOI(
             oi["IM_VIS"][k]["DPHI"] = data
     return oi
 
-
 def computeNormFluxOI(oi, param=None, order="auto", debug=False):
     if type(oi) == list:
         return [computeNormFluxOI(o, _param, order) for o in oi]
@@ -4143,6 +4148,9 @@ def computeNormFluxOI(oi, param=None, order="auto", debug=False):
                 "MJD": oi["OI_FLUX"][k]["MJD"],
                 "CONT": cont,
             }
+            if 'MJD2' in oi["OI_FLUX"][k]:
+                oi["NFLUX"][k]["MJD2"] = oi["OI_FLUX"][k]["MJD2"]
+
             # -- for boostrapping
             if "NAME" in oi["OI_FLUX"][k]:
                 oi["NFLUX"][k]["NAME"] = oi["OI_FLUX"][k]["NAME"]
@@ -4727,12 +4735,7 @@ def residualsOI(
                             else:
                                 for j, _k in enumerate(kk):
                                     wh.append(
-                                        f
-                                        + ":"
-                                        + _k
-                                        + ";MJD:%.6f"
-                                        % oi[ext[f]][k]["MJD2"][mask].flatten()[j]
-                                    )
+                                        f+":"+_k+";MJD:%.6f"%oi[ext[f]][k]["MJD2"][mask].flatten()[j])
                     else:
                         res = np.append(res, (err[mask] * 0 + 1).flatten())
                         if what:

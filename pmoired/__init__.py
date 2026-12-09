@@ -1493,7 +1493,12 @@ class OI:
             else:
                 m["fit"] = {"prior": prior}
 
-        tmp = oimodels.residualsOI(self._merged, model, debug=debug)
+        if debug:
+            tmp, what = oimodels.residualsOI(self._merged, model, debug=debug, what=True)
+            what = np.array(what)
+        else:
+            tmp = oimodels.residualsOI(self._merged, model, debug=debug)
+
         if not self._correlations is None:
             pfit = [model[k] for k in fitOnly]
             pfix = {k: model[k] for k in model if not k in fitOnly}
@@ -1509,6 +1514,10 @@ class OI:
                 correlations=self._correlations,
                 addKwargs={"ignoreErr": ignoreErr},
             )
+
+        if debug and any(np.isnan(tmp)):
+            print('NaNs detected!')
+            print(set(what[np.isnan(tmp)]))
 
         if reduced:
             if ndof is None and not nfit is None:

@@ -580,22 +580,26 @@ def Vrota(u, v, wl, param, plot=False, fullOutput=False, imFov=None, imPix=None,
 
     u, v: baselines in m (1D np.array: dimension N)
     wl: wavelength in um (1D np.array: dimension M)
+    
+    geometric parameters:
+    - 'incl' and 'projrang'
+    - 'x' and 'y'
 
-    parameters:
-    - 'Rpole' in Rsun
-    - 'Tpole' in K
-    - 'mass' in Msun
-    - 'omega': fractional rotational rate (/OmegaCrit)
-    - 'dist' in pc 
-    - 'beta': optional (default 0.25)
-    - 'vgamma': radial velocity offset (km/s) 
-    - 'vpuls': optional pulsation velocity, in km/s (default=0) 
+    rotation specific parameters:
+    - 'rota Rpole' polar radius, in Rsun
+    - 'rota Tpole' polar Teff, in K
+    - 'rota mass' in Msun
+    - 'rota omega': fractional rotational rate (/OmegaCrit)
+    - 'rota dist' in pc 
+    - 'rota beta': optional (default 0.25)
+    - 'rota v': radial velocity offset (km/s) 
+    - 'rota vpuls': optional pulsation velocity, in km/s (default=0) 
         or {'vamp 2 1': ,'lon0 2 1':} for l=2,m=1 non radial mode 
             in km/s for and and degrees for lon0
-    - lines as "pline_0_wl0", "pline_0_gaussian", "pline_0_f" for rotating lines
-    - "spectral grid":"phoenix" 
+    - lines as "rota pline_0_wl0", "rota pline_0_gaussian", "rota pline_0_f" for rotating lines
+    - "rota spectral grid":"phoenix" 
 
-    - 'alpha drot': differential rotation: alpha = (Omega_eq - Omega_pole)/Omega_eq
+    - 'rota alpha drot': differential rotation: alpha = (Omega_eq - Omega_pole)/Omega_eq
         can be >0 or <0. 
 
     result: complex visibility (np.array of dimension N x M)
@@ -610,34 +614,34 @@ def Vrota(u, v, wl, param, plot=False, fullOutput=False, imFov=None, imPix=None,
         print('-'*51, '\033[0m')
         _aknowledge['rotastar'] = False
 
-    if 'beta' in param:
-        beta = param['beta']
+    if 'rota beta' in param:
+        beta = param['rota beta']
     else:
         beta = 0.25
 
-    if 'vpuls' in param:
-        vpuls = param['vpuls']
+    if 'rota vpuls' in param:
+        vpuls = param['rota vpuls']
     else:
         vpuls = 0
 
-    if 'vgamma' in param:
-        vgamma = param['vgamma']
+    if 'rota vrad' in param:
+        vgamma = param['rota vrad']
     else:
         vgamma = 0
 
-    if 'alpha drot' in param:
-        alpha_drot = param['alpha drot']
+    if 'rota alpha drot' in param:
+        alpha_drot = param['rota alpha drot']
     else:
         alpha_drot = 0
     #print(f"{alpha_drot=}")
 
-    V = {k:param[k] for k in param if k.startswith('vamp')}
+    V = {k:param[k] for k in param if k.startswith('rota vamp')}
     if len(V)>0:
         vpuls = {}
         for k in V:
             l,m = int(k.split(' ')[1]), int(k.split(' ')[2])
-            if k.replace('amp', 'lon0') in param:
-                vpuls[(l,m)] = (param[k], param[k.replace('amp', 'lon0')]*np.pi/180)
+            if k.replace('rota amp', 'rota lon0') in param:
+                vpuls[(l,m)] = (param[k], param[k.replace('rota amp', 'rota lon0')]*np.pi/180)
             else:
                 vpuls[(l,m)] = param[k]
         #print(vpuls)
@@ -650,45 +654,54 @@ def Vrota(u, v, wl, param, plot=False, fullOutput=False, imFov=None, imPix=None,
     else:
         x0, y0 = 0, 0
 
-    if 'Rpole' in param:
-        Rpole = param['Rpole']
-    if 'diampole' in param and not 'Rpole' in param:
-        Rpole = (param['diampole']/2)*(param['dist']/1000)*(1*U.au).to(U.m)/(1*U.Rsun).to(U.m)
+    if 'rota Rpole' in param:
+        Rpole = param['rota Rpole']
+    if 'rota diampole' in param and not 'rota Rpole' in param:
+        Rpole = (param['rota diampole']/2)*(param['rota dist']/1000)*(1*U.au).to(U.m)/(1*U.Rsun).to(U.m)
         Rpole = Rpole.value
 
-    if 'mass' in param:
-        mass = param['mass']
+    if 'rota mass' in param:
+        mass = param['rota mass']
     else:
         mass = 2.0
         #print(f'WARNING rotastar.Vrota: default mass {mass} Msun')
 
-    if 'omega' in param:
-        omega = min(param['omega'], 1)
+    if 'rota omega' in param:
+        omega = min(param['rota omega'], 1)
         omega = max(omega, -1)
         
-    if 'Req' in param or 'diameq' in param:
+    if 'rota Req' in param or 'rota diameq' in param:
         # -- pole and equator:
         _colat = np.array([0, np.pi/2])
         _R, _, _logg, _V, _ = RGcola(_colat, 1, mass, omega, alpha_drot=alpha_drot)
-        if 'Req' in param:
+        if 'rota Req' in param:
             Rpole = Req/_R[1]*_R[0]
-        elif 'diameq' in param:
-            Rpole = param['diameq']/2*param['dist']/1000*(1*U.au).to(U.m)/(1*U.Rsun).to(U.m)/_R[1]*_R[0]
+        elif 'rota diameq' in param:
+            Rpole = param['rota diameq']/2*param['rota dist']/1000*(1*U.au).to(U.m)/(1*U.Rsun).to(U.m)/_R[1]*_R[0]
             Rpole = Rpole.value
     #print(f'{Rpole=}Rsun')
 
+    if 'incl' in param:
+        incl = param['incl']        
+    if 'rota incl' in param:
+        incl = param['rota incl']
+    if 'projang' in param:
+        projang = param['projang']        
+    if 'rota projang' in param:
+        projang = param['rota projang']
+
     # -- compute surface and physical parameters (Teff, logg, velocities)
-    star = surface(Ncolat, Rpole, mass, omega, param['Tpole'], 
-                   incl=param['incl']*np.pi/180, pa=param['projang']*np.pi/180, 
-                   beta=beta, vpuls=vpuls, verbose=False, dist=param['dist'], 
+    star = surface(Ncolat, Rpole, mass, omega, param['rota Tpole'], 
+                   incl=incl*np.pi/180, pa=projang*np.pi/180, 
+                   beta=beta, vpuls=vpuls, verbose=False, dist=param['rota dist'], 
                    vgamma=vgamma, alpha_drot=alpha_drot)
 
-    star['Rpole'] = Rpole
-    star['Veq'] = np.max(np.abs(star['V']))
+    star['rota Rpole'] = Rpole
+    star['rota Veq'] = np.max(np.abs(star['V']))
 
     # == photospheric lines =====================================================
     # --  only account for plines, i.e photospheric lines
-    tmp = {k:param[k] for k in param if k.startswith('pline_')}
+    tmp = {k:param[k] for k in param if k.startswith('rota pline_')}
     if len(tmp)>0:
         L = set(['_'.join(k.split('_')[:2]) for k in tmp])
         plines = [{k.split('_')[2]:param[k] for k in param if k.startswith(l)} for l in L]
@@ -696,8 +709,8 @@ def Vrota(u, v, wl, param, plot=False, fullOutput=False, imFov=None, imPix=None,
         plines = None
     tmp = {k:param[k] for k in param if k.startswith('line_')}
 
-    if 'spectral grid' in param:
-        spectralGrid = param['spectral grid']
+    if 'rota spectral grid' in param:
+        spectralGrid = param['rota spectral grid']
     else:
         spectralGrid = None
 
@@ -779,6 +792,3 @@ def Vrota(u, v, wl, param, plot=False, fullOutput=False, imFov=None, imPix=None,
     else:
         # -- only (complex) visibility
         return vis
-
-
-
