@@ -15,7 +15,7 @@ The modelling of data is based on several principles:
 - Simple building blocks include uniform disks, uniform rings, Gaussians.
 - Building blocks can be deformed (analytically), including stretched in one preferred direction, or slanted. This can efficiently simulate inclined components.
 - More complicated blocks are available, such as disks/rings with arbitrary radial profile, and possibility to include azimuthal intensity variations.
-- Each component has a spectrum, including modelling of emission or absorption lines (Gaussian or Lorentzian)
+- Each component has a spectrum, including modelling of emission or absorption lines (Gaussian or Lorentzian). Late 2026, I added the possibility to use PHOENIX stellar models as spectra.
 - In order for the computation to be fast (a requirement to perform data fitting), basic blocks have analytical or semi-analytical complex visibilities. Moreover, for the same reason, their spectral component is independent of the geometry.
 
 The principles are close to tools such as [LITpro](https://www.jmmc.fr/english/tools/data-analysis/litpro). However, `PMOIRED` offers additional features:
@@ -104,6 +104,10 @@ This code is a __research project in continuous development__ and not properly f
 I maintain a list of works published using `PMOIRED` in a [curated bibliography](https://ui.adsabs.harvard.edu/public-libraries/dz7RG915Swq5yAB1KwmgTA).
 
 > ***I used to to request co-authorship on publications using PMOIRED (until Feb 2023): this is no longer the case, unless I contributed directly to the work in question***
+
+## Adding features
+
+I am very interested developping and adding new features. Contact me if you have ideas!
 
 ## Limitations and known issues
 
