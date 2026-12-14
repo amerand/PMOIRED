@@ -6,6 +6,8 @@ from scipy.special import assoc_legendre_p
 
 from astropy import constants as CONST
 from astropy import units as U
+
+
 import urllib, os, glob, time, pickle
 
 _aknowledge = {'rotastar': True} 
@@ -405,7 +407,7 @@ def addFluxImu(star, wl, plot=False, verbose=False, plines=None, spectralGrid=No
     star['spectrum'] = np.ones(len(wl))
 
     # -- positive vz points towards observer -> blue shifted
-    star['doppler wl'] = wl[None,:]*(1-star['vz'][:,None]/299792.4580)
+    star['doppler wl'] = wl[None,:]*(1 - star['vz'][:,None]/(CONST.c.value/1000.))
 
     # take advantage of colatitude layering
     # rounding temperatur because resilution is not needed, makes calulcations much faster
@@ -435,25 +437,9 @@ def addFluxImu(star, wl, plot=False, verbose=False, plines=None, spectralGrid=No
         d = ((_imuTeff-t)/10000.)**2 + (_imulogg-lg)**2
         i0 = np.argsort(d)[0]
         i1 = np.argsort(d)[1]
-        f0 = 10**np.interp(np.log10(wl), 
-                np.log10(_imudata[i0]['WAVEL']), 
-                np.log10(_imudata[i0]['FLAMBDA']))
 
-        f1 = 10**np.interp(np.log10(wl), 
-                np.log10(_imudata[i1]['WAVEL']), 
-                np.log10(_imudata[i1]['FLAMBDA']))
-
-        # -- this ignores doppler wavelength shift, but at low spectral resolution it is OK
-        if _imudata[i0]['TEFF'] != _imudata[i1]['TEFF']:
-            star['flux'][w] = f0 + (f1-f0)*(t-_imudata[i0]['TEFF'])/(_imudata[i1]['TEFF']-_imudata[i0]['TEFF'])
-        elif _imudata[i0]['LOGG'] != _imudata[i1]['LOGG']:
-            star['flux'][w] = f0 + (f1-f0)*(lg-_imudata[i0]['LOGG'])/(_imudata[i1]['LOGG']-_imudata[i0]['LOGG'])
-        else:
-            print('WARNING! I do not know how to interpolate')
-        #print(it, t, i0, i1, star['flux'][w].mean())
-
+        # -- LD correction, base on SATLAS models
         alpha = np.interp(wl, _imudata[i0]['alpha'][0], _imudata[i0]['alpha'][1])
-
         # allow correction in lines
         dalpha = 0
         if not plines is None:
@@ -469,19 +455,36 @@ def addFluxImu(star, wl, plot=False, verbose=False, plines=None, spectralGrid=No
         star['ld'][w] = star['nz'][w][:,None]**(alpha[None,:]+dalpha)
         # -- flux normalisation 
         star['ld'][w] /= norma(alpha[None,:]+dalpha)
-
-        if  type(spectralGrid)==str and spectralGrid.lower()=='phoenix': # -- phoenix models
+        
+        if type(spectralGrid)==str and spectralGrid.lower()=='phoenix': # -- phoenix models
             from pmoired import phoenix
-            #print(f'phoenix Teff={t:.1f}K logg={lg:.2f}')
+            phoe = phoenix.interpolator(Teff=t, logg=lg, metal=0, type='flux')
             try:
-                phoe = phoenix.interpolator(Teff=t, logg=lg, metal=0, type='flux')
                 star['flux'][w] = np.interp(star['doppler wl'][w,:], phoenix._ip_data['WL'], phoe)
             except:
-                print('!', t, lg)
+                print('!', t, lg, phoe.shape)
 
-            #phoe = phoenix.interpolator(Teff=t, logg=lg, metal=0, type='nsp')
-            #star['flux'][w] *= np.interp(star['doppler wl'][w,:], phoenix._ip_data['WL'], phoe)
+        elif type(spectralGrid)==str and spectralGrid.lower()=='atlas9': # -- Kurucz models, low resolution
+            f0 = 10**np.interp(np.log10(wl), 
+                    np.log10(_imudata[i0]['WAVEL']), 
+                    np.log10(_imudata[i0]['FLAMBDA']))
 
+            f1 = 10**np.interp(np.log10(wl), 
+                    np.log10(_imudata[i1]['WAVEL']), 
+                    np.log10(_imudata[i1]['FLAMBDA']))
+
+            # -- this ignores doppler wavelength shift, but at low spectral resolution it is OK
+            if _imudata[i0]['TEFF'] != _imudata[i1]['TEFF']:
+                star['flux'][w] = f0 + (f1-f0)*(t-_imudata[i0]['TEFF'])/(_imudata[i1]['TEFF']-_imudata[i0]['TEFF'])
+            elif _imudata[i0]['LOGG'] != _imudata[i1]['LOGG']:
+                star['flux'][w] = f0 + (f1-f0)*(lg-_imudata[i0]['LOGG'])/(_imudata[i1]['LOGG']-_imudata[i0]['LOGG'])
+            else:
+                print('WARNING! I do not know how to interpolate')
+        else:
+            star['flux'][w] = (2*CONST.h*CONST.c**2/(star['doppler wl'][w,:]*1e-6*U.m)**5/
+                (np.exp((CONST.h*CONST.c/(star['doppler wl'][w,:]*1e-6*U.m*CONST.k_B*t)).value)-1)).value
+
+    # -- visible to observer:
     w = star['nz']>=0
     #print(f"{star['flux'][w].mean()=}")
     if not plines is None:
@@ -592,12 +595,17 @@ def Vrota(u, v, wl, param, plot=False, fullOutput=False, imFov=None, imPix=None,
     - 'rota omega': fractional rotational rate (/OmegaCrit)
     - 'rota dist' in pc 
     - 'rota beta': optional (default 0.25)
-    - 'rota v': radial velocity offset (km/s) 
+    - 'rota vrad': radial velocity offset (km/s) 
     - 'rota vpuls': optional pulsation velocity, in km/s (default=0) 
         or {'vamp 2 1': ,'lon0 2 1':} for l=2,m=1 non radial mode 
             in km/s for and and degrees for lon0
     - lines as "rota pline_0_wl0", "rota pline_0_gaussian", "rota pline_0_f" for rotating lines
-    - "rota spectral grid":"phoenix" 
+    - "rota spectral grid":
+        None: Plank function
+        "atlas9": Kurucz model, low spectral resolution, good for R<~500
+            https://wwwuser.oats.inaf.it/fiorella.castelli/
+        "phoenix": for high resolution (see pmoired.phoenix),  good for R>~500
+            https://phoenix.astro.physik.uni-goettingen.de/
 
     - 'rota alpha drot': differential rotation: alpha = (Omega_eq - Omega_pole)/Omega_eq
         can be >0 or <0. 
@@ -635,6 +643,7 @@ def Vrota(u, v, wl, param, plot=False, fullOutput=False, imFov=None, imPix=None,
         alpha_drot = 0
     #print(f"{alpha_drot=}")
 
+
     V = {k:param[k] for k in param if k.startswith('rota vamp')}
     if len(V)>0:
         vpuls = {}
@@ -656,9 +665,11 @@ def Vrota(u, v, wl, param, plot=False, fullOutput=False, imFov=None, imPix=None,
 
     if 'rota Rpole' in param:
         Rpole = param['rota Rpole']
-    if 'rota diampole' in param and not 'rota Rpole' in param:
+    elif 'rota diampole' in param and not 'rota Rpole' in param:
         Rpole = (param['rota diampole']/2)*(param['rota dist']/1000)*(1*U.au).to(U.m)/(1*U.Rsun).to(U.m)
         Rpole = Rpole.value
+    else:
+        Rpole = None
 
     if 'rota mass' in param:
         mass = param['rota mass']
@@ -669,16 +680,36 @@ def Vrota(u, v, wl, param, plot=False, fullOutput=False, imFov=None, imPix=None,
     if 'rota omega' in param:
         omega = min(param['rota omega'], 1)
         omega = max(omega, -1)
-        
+    elif 'rota veq' in param:
+        omega = None
+    else:
+        omega = 0
+
+    if omega is None and not Rpole is None:
+        _W = np.linspace(1e-6, 1-1e-3)
+        _veq = [RGcola(np.array([np.pi/2]), Rpole, mass, _w, alpha_drot=alpha_drot)[3][0] for _w in _W]
+        omega = np.interp(np.abs(param['rota veq']), _veq, _W)*np.sign(param['rota veq'])
+        #print(f'{omega=}')
+
     if 'rota Req' in param or 'rota diameq' in param:
         # -- pole and equator:
         _colat = np.array([0, np.pi/2])
-        _R, _, _logg, _V, _ = RGcola(_colat, 1, mass, omega, alpha_drot=alpha_drot)
-        if 'rota Req' in param:
-            Rpole = Req/_R[1]*_R[0]
-        elif 'rota diameq' in param:
-            Rpole = param['rota diameq']/2*param['rota dist']/1000*(1*U.au).to(U.m)/(1*U.Rsun).to(U.m)/_R[1]*_R[0]
-            Rpole = Rpole.value
+
+        if not omega is None:
+            _R, _, _logg, _V, _ = RGcola(_colat, 1, mass, omega, alpha_drot=alpha_drot)
+            if 'rota Req' in param:
+                Rpole = Req/_R[1]*_R[0]
+            elif 'rota diameq' in param:
+                Rpole = param['rota diameq']/2*param['rota dist']/1000*(1*U.au).to(U.m)/(1*U.Rsun).to(U.m)/_R[1]*_R[0]
+                Rpole = Rpole.value
+        else: 
+            pass
+        #     OmegaCrit = np.sqrt(8/27*CONST.G*(param['rota mass']*U.Msun).to(U.kg)/(Rpole*U.Rsun).to(U.m)**3) # in 1/s
+        #     _w = np.linspace(1e-6, 1-1e-3)
+        #     Req = 3*Rpole/_w*np.cos((np.pi + np.arccos(_w))/3)
+        #     Veq = np.sin(colat)*(Req*U.Rsun).to(U.km)*OmegaCrit # in km/s
+        #     omega = np.interp(param['rota Veq'], Veq.value, _w)
+
     #print(f'{Rpole=}Rsun')
 
     if 'incl' in param:
@@ -696,8 +727,8 @@ def Vrota(u, v, wl, param, plot=False, fullOutput=False, imFov=None, imPix=None,
                    beta=beta, vpuls=vpuls, verbose=False, dist=param['rota dist'], 
                    vgamma=vgamma, alpha_drot=alpha_drot)
 
-    star['rota Rpole'] = Rpole
-    star['rota Veq'] = np.max(np.abs(star['V']))
+    star['Rpole'] = Rpole
+    star['veq'] = np.max(np.abs(star['V']))
 
     # == photospheric lines =====================================================
     # --  only account for plines, i.e photospheric lines
