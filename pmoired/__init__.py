@@ -32,7 +32,7 @@ try:
 except ImportError:
     from importlib import resources
 
-__version__ = "26.10.28" # using release date
+__version__ = "26.12.14" # using release date
 
 FIG_MAX_WIDTH = 9.5
 FIG_MAX_HEIGHT = 6
