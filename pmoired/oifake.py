@@ -960,13 +960,12 @@ def checkCubeShapes(cube, name='cube'):
 
     return True
 
-
 __mjd0 = 57000
 
 def makeFakeVLTI(t, target, lst, wl, mjd0=None, lst0=0,
                  diam=None, cube=None, noise=None, thres=None,
                  model=None, insname='synthetic', debug=False,
-                 doubleDL=False, wlKernel=None, setup={}):
+                 doubleDL=False, setup={}):
     """
     for VLTI!
 
@@ -988,10 +987,11 @@ def makeFakeVLTI(t, target, lst, wl, mjd0=None, lst0=0,
     """
     global __mjd0
 
-    if wlKernel is None:
-        wk = 1
+    if 'wl kernel' in setup:
+        wlKernel = setup['wl kernel']
     else:
-        wk = wlKernel
+        wlKernel = 1
+
 
     if noise == 0:
         noise = {k: 0 for k in ['V2', '|V|', 'PHI', 'FLUX', 'T3PHI', 'T3AMP']}
@@ -1053,7 +1053,7 @@ def makeFakeVLTI(t, target, lst, wl, mjd0=None, lst0=0,
         __mjd0 += 1
     tmp['MJD'] = (np.array(lst)-lst0)/24 + mjd0
     res = {'insname': '%s_%.3f_%.3fum_R%.0f' % (insname, min(wl), max(wl),
-                                                np.mean(wl/np.gradient(wl)/wk)),
+                                                np.mean(wl/np.gradient(wl)/wlKernel)),
            'filename': 'synthetic',
            'targname': target if type(target) == str else
            '%.3f %.3f' % tuple(target),
@@ -1066,16 +1066,16 @@ def makeFakeVLTI(t, target, lst, wl, mjd0=None, lst0=0,
            'MJD': tmp['MJD'],
            'fit':setup
            }
+
     if len(wl)>1:
-        res['dWL'] = np.gradient(wl)*wk
+        res['dWL'] = np.gradient(wl)*wlKernel
     else:
         if not 'dWL' in setup:
             print('please provide dWL (in microns) in setup')
             return
-        res['dWL'] = setup['dWL']*wk
+        res['dWL'] = setup['dWL']*wlKernel
 
- 
-    # print('res:', res)
+    #print('res start:', res.keys())
 
     # == complex visibility function
     # -- default == unresolved gray object
@@ -1282,8 +1282,8 @@ def makeFakeVLTI(t, target, lst, wl, mjd0=None, lst0=0,
             np.ones(res['OI_T3'][k]['T3PHI'].shape)
 
     # -- apply wl kernel
-    if not wlKernel is None:
-        res['fit'].update({'wl kernel':wlKernel})
+    if wlKernel > 1:
+        #res['fit'].update({'wl kernel':wlKernel})
         res = oimodels._applyWlKernel(res)
 
     # -- add actual noise
@@ -1302,6 +1302,8 @@ def makeFakeVLTI(t, target, lst, wl, mjd0=None, lst0=0,
     for k in res['OI_T3'].keys():
         addnoise('OI_T3', k, 'T3AMP')
         addnoise('OI_T3', k, 'T3PHI')
+
+    #print('res end:', res.keys())
     return res
 
 makeFake = makeFakeVLTI  # legacy
