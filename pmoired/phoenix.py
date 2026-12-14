@@ -71,14 +71,13 @@ def setDataDirectory(newdirdata=None, verbose=True):
     models = glob.glob(os.path.join(_dirdata, 'lte*.fits'))
 
     if verbose :
-        print(f"{len(models)} found")
+        print(f"{len(models)} models found")
         if len(grids):
             print(f'found available grids in {__name__}._dirdata = {_dirdata}')
             for g in grids:
                 print(' ', g)
         else:
             print('no grid found')
-
     return
 
 def file2Key(f, withMetal=False):
@@ -192,8 +191,8 @@ def initInterpolator(wlmin=None, wlmax=None, R=None, metal=None, dirdata=None, v
     """
     global _ip_wlmin, _ip_wlmax, _ip_R, _ip_metal, _ip_data, WL, _dirdata, allMetal, allFiles
 
-    if verbose:
-        print('initInterpolator')
+    #if verbose:
+    #    print('initInterpolator')
 
     if Tmin is None:
         Tmin = 0        
@@ -326,16 +325,18 @@ def initInterpolator(wlmin=None, wlmax=None, R=None, metal=None, dirdata=None, v
         with open(savefile, 'wb') as f:
             pickle.dump(_ip_data, f)
     else:
-        if verbose:
-            print('no files added')
+        #if verbose:
+        #    print('no files added')
+        pass
 
     return
-        
+
+_wideInterpolator = False  
 def interpolator(Teff, logg, metal=0, verbose=False, dirdata=None, type='nsp'):
     """
     type: 'flux' or 'nsp' for normalised spectrum (default)
     """
-    global allFiles, allLogg, allTeff, maxTeff, _ip_data, _dirdata, allMetal
+    global allFiles, allLogg, allTeff, maxTeff, _ip_data, _dirdata, allMetal, _wideInterpolator
 
     if not dirdata is None:
         setDataDirectory(dirdata)
@@ -348,7 +349,13 @@ def interpolator(Teff, logg, metal=0, verbose=False, dirdata=None, type='nsp'):
         allLogg[m] = {0.0: np.array(sorted(set([k[1] for k in allFiles[m]])))}
         allTeff[m] = {0.0: np.array(sorted(set([k[0] for k in allFiles[m]])))}
         maxTeff[m] = {g:max([k[0] for k in allFiles[m] if k[1]==g]) for g in allLogg[m]}
-    _logg = np.array([g for g in allLogg[m] if Teff<maxTeff[m][g]+200])
+
+    if _wideInterpolator:
+        _logg = allLogg[m] 
+    else:
+        # -- make sure we do not use models too far to interpolate
+        _logg = np.array([g for g in allLogg[m] if Teff<maxTeff[m][g]+200])
+    
     dg = np.abs(logg - _logg)
     s = np.argsort(dg)
     logg1 = float(_logg[s[0]])
@@ -365,16 +372,15 @@ def interpolator(Teff, logg, metal=0, verbose=False, dirdata=None, type='nsp'):
     K = [(Teff1[0], logg1, m), (Teff1[1], logg1, m), (Teff2[0], logg2, m), (Teff2[1], logg2, m)]
     addAny = []
     for k in K:
-        filename = getTeffLoggMetal(k[0], k[1], k[2], verbose=verbose, force=False)
-        if not filename is None:
+        if not (k[0], k[1]) in _ip_data['flux']:
+            filename = getTeffLoggMetal(k[0], k[1], k[2], verbose=verbose, force=True)
+        else:
+            filename = None
+        if not filename is None: 
             addAny.append(filename)
             
     if len(addAny) or _ip_data is None:
-        # if len(addAny):
-        #     print(' + adding file')
-        # if _ip_data is None:
-        #     print(' + empty _ip_data')
-        initInterpolator(verbose=True, addFiles=addAny)
+        initInterpolator(verbose=True, addFiles=sorted(addAny))
     
     if verbose:
         print(logg1, Teff1, logg2, Teff2)
@@ -398,5 +404,6 @@ def interpolator(Teff, logg, metal=0, verbose=False, dirdata=None, type='nsp'):
         if not F2 is None:
             return F2
         else:
+            print("can't interpolate?", Teff1, Teff2, logg1, logg2)
             return None
     
