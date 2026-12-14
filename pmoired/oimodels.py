@@ -744,7 +744,7 @@ def VsingleOI(
                 res[k] = oi[k]
 
     # -- what do we inherit from original data:
-    for k in ["MJD", "WL", "fit"]:
+    for k in ["MJD", "WL", "fit", 'dWL']:
         if k in oi.keys():
             res[k] = oi[k].copy()
     for k in ["insname", "filename"]:
@@ -1170,20 +1170,23 @@ def VsingleOI(
             imY=imY,
             imN=imN,
         )
-        # -- tmp[1] -> SED 
-        # -- tmp[5] -> spectral lines
-        #flux = np.zeros(len(res["WL"]))
-        #flux[wwl] = tmp[1]*tmp[5]
 
-        # -- use usual spectrum and add photospheric lines
-        flux[wwl] *= tmp[5]
+        if 'rota mean flux' in _param:
+            flux[wwl] = tmp[5]*_param['rota mean flux']/np.mean(tmp[5])
+        else:
+            flux[wwl] = tmp[5]
+
         if any(np.isnan(flux[wwl])):
             print('NaNs detected in rotastar.Vrota')
 
         if not I is None:
             # print('shape', tmp[4].shape)
             I = np.zeros((len(res["WL"]), tmp[4].shape[1], tmp[4].shape[2]))
-            I[wwl, :, :] = tmp[4]
+            if 'rota mean flux' in _param:
+                I[wwl, :, :] = tmp[4]*_param['rota mean flux']/np.mean(tmp[4])
+            else:
+                I[wwl, :, :] = tmp[4]
+
             I *= np.sum(flux[:, None, None]) / np.sum(I)
         # for k in oi['OI_VIS']:
         #     print(f'DBG> {oi["OI_VIS"][k]["u"].shape=}')
@@ -2173,7 +2176,6 @@ def VuLensBin(mjd, param):
         tmp["flip"] = "y"
     return tmp
 
-
 def Vkepler(
     u,
     v,
@@ -2329,7 +2331,7 @@ def Vkepler(
             tmp.append(param[a] * np.sqrt(Vin**2 + Vrad**2) / 2.998e5 / obs_dwl)
 
     # -- step size, in mas, as inner radius
-    drin = min(reso, 2 * np.pi * Rin / 8)
+    drin = min(reso, 2 * np.pi * Rin / 12)
     if tmp != []:
         drin = min(2 * np.pi * Rin / max(tmp), drin)
 
@@ -2344,10 +2346,7 @@ def Vkepler(
     )
 
     # -- non uniform coverage in "r" (more points at inner radius, where range of velocity is widest)
-    R = (
-        np.linspace(Rin ** (1 / _p), Rout ** (1 / _p), max(int((Rout - Rin) / drin), 3))
-        ** _p
-    )
+    R = (np.linspace(Rin**(1/_p), Rout**(1/_p), max(int((Rout-Rin)/drin), 3))**_p)
     dR = np.gradient(R)
     R = (
         np.linspace(
@@ -2376,14 +2375,19 @@ def Vkepler(
             # -- x, y, z, vx, vy, vz, rmin/r, PA, surface area
             # -- 0  1  2  3   4   5   6       7   8
             # -- include rotation in x (inclination)
+
+            # Vin * (r / Rin) ** beta * np.cos(t) + Vrad * np.sin(t),
+            # (Vin * (r / Rin) ** beta * np.sin(t) + Vrad * np.cos(t)) * ci,
+            # (Vin * (r / Rin) ** beta * np.sin(t) + Vrad * np.cos(t)) * si,
+
             P.append(
                 [
                     r * np.sin(t),
                     r * np.cos(t) * ci,
                     r * np.cos(t) * si,
-                    Vin * (r / Rin) ** beta * np.cos(t) + Vrad * np.sin(t),
-                    (Vin * (r / Rin) ** beta * np.sin(t) + Vrad * np.cos(t)) * ci,
-                    (Vin * (r / Rin) ** beta * np.sin(t) + Vrad * np.cos(t)) * si,
+                    Vin * (r / Rin) ** beta * np.cos(t),
+                    Vin * (r / Rin) ** beta * np.sin(t)*ci,
+                    Vin * (r / Rin) ** beta * np.sin(t)*si - Vrad,
                     r / Rin,
                     (t + 3 * np.pi / 2) % (2 * np.pi),
                     dS,
@@ -2391,12 +2395,12 @@ def Vkepler(
             )
             # -- rotation around z axis (projang)
             P[-1] = [
-                P[-1][0] * cp + P[-1][1] * sp,
-                -P[-1][0] * sp + P[-1][1] * cp,
-                P[-1][2],
-                P[-1][3] * cp + P[-1][4] * sp,
-                -P[-1][3] * sp + P[-1][4] * cp,
-                P[-1][5],
+                P[-1][0] * cp + P[-1][1] * sp,  # x
+                -P[-1][0] * sp + P[-1][1] * cp, # y
+                P[-1][2],                       # z
+                P[-1][3] * cp + P[-1][4] * sp,  # vx
+                -P[-1][3] * sp + P[-1][4] * cp, # vx
+                P[-1][5],                       # vz 
                 P[-1][6],
                 P[-1][7],
                 P[-1][8],
