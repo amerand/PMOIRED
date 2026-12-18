@@ -231,9 +231,9 @@ def surface(N, Rpole, Mass, w, Tpole, incl=0, pa=0, beta=0.25, verbose=False,
         res['vpulsy'] -= res['ny']*vpuls
         res['vpulsz'] -= res['nz']*vpuls
 
-    res['vx'] = res['vrotx'] + res['vpulsx'] - vgamma
-    res['vy'] = res['vroty'] + res['vpulsy'] - vgamma
-    res['vz'] = res['vrotz'] + res['vpulsz'] - vgamma
+    res['vx'] = res['vrotx'] + res['vpulsx'] + vgamma
+    res['vy'] = res['vroty'] + res['vpulsy'] + vgamma
+    res['vz'] = res['vrotz'] + res['vpulsz'] + vgamma
     
     if not dist is None:
         c = (1*U.Rsun).to(U.m)/(dist*U.pc).to(U.m)*180*3600*1000/np.pi
