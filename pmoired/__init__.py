@@ -17,6 +17,8 @@ from inspect import signature
 
 import astropy
 import astroquery.vizier
+from astropy.table import Table
+from astropy.io import fits
 #from astroquery.vizier import Vizier
 
 # import warnings
@@ -175,6 +177,11 @@ class OI:
         self.data = []
         self.dMJD = dMJD
         self._correlations = None
+
+        if type(filenames)==Table and '_LOCFILE' in filenames.colnames:
+            filenames = [str(f) for f in filenames['_LOCFILE']]
+            print(f"{filenames=}")
+
         if type(filenames) == str and filenames.endswith(".pmrd"):
             if verbose:
                 print("loading session saved in", filenames)
