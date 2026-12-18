@@ -106,6 +106,9 @@ def makeFileURL(Teff, logg, metal=0.0):
 def getTeffLoggMetal(Teff, logg, metal=0.0, verbose=False, force=False):
     global URL, _dirdata
     filename = os.path.join(_dirdata, makeFileName(Teff, logg, metal))
+
+    #verbose = verbose or (metal==0.5)
+
     if force or not os.path.exists(filename):
         if verbose:
             print('downloading...', end=' ')
@@ -311,12 +314,12 @@ def initInterpolator(wlmin=None, wlmax=None, R=None, metal=None, dirdata=None, v
                 print('  adding %3d/%3d'%(i+1, len(files)), f)
             with fits.open(os.path.join(_dirdata, f)) as h:
                 _ip_data['flux'][k] = h[0].data[_ip_data['w']]
-            _c = continuum(WL[_ip_data['w']], _ip_data['flux'][k])
+            #_c = continuum(WL[_ip_data['w']], _ip_data['flux'][k])
             _ip_data['flux'][k] = gaussian_filter1d(_ip_data['flux'][k], 
                                             0.5*np.mean(WL[_ip_data['w']]/np.gradient(WL[_ip_data['w']]))/_ip_R)
-            _ip_data['nsp'][k] = _ip_data['flux'][k]/_c
+            #_ip_data['nsp'][k] = _ip_data['flux'][k]/_c
             _ip_data['flux'][k] = np.interp(_ip_data['WL'], WL[_ip_data['w']], _ip_data['flux'][k])
-            _ip_data['nsp'][k] = np.interp(_ip_data['WL'], WL[_ip_data['w']], _ip_data['nsp'][k])
+            #_ip_data['nsp'][k] = np.interp(_ip_data['WL'], WL[_ip_data['w']], _ip_data['nsp'][k])
             _add += 1
 
     if _add>0:
