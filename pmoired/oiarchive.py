@@ -31,12 +31,15 @@ def _initESO():
 
 def queryESOp3(target, instrument='GRAVITY', column_filters={}, sorted_by='MJD-OBS', 
 			   headers=True, verbose=False, download_data=False, cone_radius=10,
+			   calibrated=True
 			   ):
 	"""	
 	target: resolvable by SIMBAD
 	cone_radius=20: search radius in arcseconds (default is 10")
 	
 	instrument: 'GRAVITY' (default) or 'PIONIER'
+
+	calibrated=True, False, None: get only calibrated, uncalibrated or either
 
 	for ALL:
 	columns_filters = {'dataproduct_subtype':'calibrated', # only calibrated, (or uncalibrated)
@@ -64,12 +67,21 @@ def queryESOp3(target, instrument='GRAVITY', column_filters={}, sorted_by='MJD-O
 		dec = coords.dec.deg 
 	radius = (cone_radius*U.arcsec).to("deg").value
 
+	if calibrated is True:
+		column_filters |= {'dataproduct_subtype':'calibrated'}
+	elif calibrated is False:
+		column_filters |= {'dataproduct_subtype':'uncalibrated'}
+
 	_query = eso.query_surveys(instrument, # name of the Phase 3 survey -> GRAVITY reduced data 
 							  cone_ra=ra, 
 							  cone_dec=dec, 
 							  cone_radius=radius, 
 							  column_filters=column_filters, 
 							 )
+	if len(_query)==0:
+		print('empty query!')
+		return
+
 	if not sorted_by is None and sorted_by in _query.colnames:
 		_query.sort(sorted_by)
 
@@ -82,6 +94,7 @@ def queryESOp3(target, instrument='GRAVITY', column_filters={}, sorted_by='MJD-O
 		hdrs = eso.get_headers(_query["dp_id"])
 		hdrs = _updateHeaders(hdrs, verbose=verbose, sorted_by=sorted_by)
 		return hdrs
+
 	if verbose:
 		display(_query)
 
@@ -111,7 +124,7 @@ def downloadESO(dp_id, destination=None, verbose=True):
 		elif 'dp_id' in dp_id.colnames:
 			dp_id = dp_id['dp_id']
 
-	return eso.retrieve_data(dp_id, destination=destination, verbose=verbose)
+	return eso.retrieve_data(dp_id, destination=destination)
 
 def _updateHeaders(headers, verbose=False, sorted_by=None, addBib=True):
 	"""
@@ -221,14 +234,14 @@ def plotHeaders(headers, fig=0, keys=None):
 	global _axuv, _axs, _headers, _lims
 	_headers = headers
 
-	markers = ['s', 'o', 'd', 'v', '^', 'h', '*']
+	markers = ['s', 'P', 'X', 'o', 'D', 'v', '^', '>', '<', 'H']
 	configs = set(headers['TCONFIG'])
 
 	if keys is None:
 		if headers['INSTRUME'][0]=='PIONIER':
 			keys = ['SEEING', 'T3PHIERR']
 		else:
-			keys = ['SEEING', 'FTRMS_NM']
+			keys = ['SEEING', 'FTRMS_NM', 'P05P95%']
 
 	_lims={}
 	for k in ['MJD-OBS'] + keys:
@@ -254,7 +267,7 @@ def plotHeaders(headers, fig=0, keys=None):
 
 	for k in _axs:
 		_axs[k].callbacks.connect("ylim_changed", _callbackAxes)
-	#	_axs[k].callbacks.connect("xlim_changed", _callbackAxes)
+		_axs[k].callbacks.connect("xlim_changed", _callbackAxes)
 	#plt.connect('axes_enter_event', _callbackA)
 		
 	return
@@ -330,8 +343,10 @@ def _callbackAxes(ax):
 	_updatePlotHeaders(set_lims=True)
 	
 	for k in _axs:
+		_axs[k].set_xlim(_lims['MJD-OBS'][0], _lims['MJD-OBS'][1])
 		_axs[k].callbacks.connect("ylim_changed", _callbackAxes)
-
+		_axs[k].callbacks.connect("xlim_changed", _callbackAxes)
+		
 	return
 
 def getTelbib(progId):
