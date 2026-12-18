@@ -458,11 +458,12 @@ def addFluxImu(star, wl, plot=False, verbose=False, plines=None, spectralGrid=No
         
         if type(spectralGrid)==str and spectralGrid.lower()=='phoenix': # -- phoenix models
             from pmoired import phoenix
-            phoe = phoenix.interpolator(Teff=t, logg=lg, metal=0, type='flux')
+
+            phoe = phoenix.interpolator(Teff=t, logg=lg, metal=phoenix._ip_data['metal'], type='flux')
             try:
                 star['flux'][w] = np.interp(star['doppler wl'][w,:], phoenix._ip_data['WL'], phoe)
             except:
-                print('!', t, lg, phoe.shape)
+                print('!', t, lg, type(phoe))
 
         elif type(spectralGrid)==str and spectralGrid.lower()=='atlas9': # -- Kurucz models, low resolution
             f0 = 10**np.interp(np.log10(wl), 
