@@ -1,3 +1,8 @@
+import os, glob
+import urllib.request
+import xml.etree.ElementTree as ET
+import ssl, platform
+
 from astroquery.eso import Eso
 from astropy.coordinates import SkyCoord
 from functools import reduce
@@ -8,9 +13,6 @@ from astropy import units as U
 import numpy as np 
 import matplotlib.pyplot as plt 
 
-import urllib.request
-import xml.etree.ElementTree as ET
-import ssl, platform
 
 ssl_context = ssl.SSLContext(ssl.PROTOCOL_TLS)
 ssl_context.verify_mode = ssl.CERT_REQUIRED
@@ -31,8 +33,7 @@ def _initESO():
 
 def queryESOp3(target, instrument='GRAVITY', column_filters={}, sorted_by='MJD-OBS', 
 			   headers=True, verbose=False, download_data=False, cone_radius=10,
-			   calibrated=True
-			   ):
+			   calibrated=True):
 	"""	
 	target: resolvable by SIMBAD
 	cone_radius=20: search radius in arcseconds (default is 10")
@@ -126,6 +127,29 @@ def downloadESO(dp_id, destination=None, verbose=True):
 
 	return eso.retrieve_data(dp_id, destination=destination)
 
+def loadHeaders(directory, instrument=None, sorted_by='MJD-OBS', verbose=True):
+	try:
+		files = glob.glob(directory)
+		res = [fits.open(f)[0].header for f in files]
+	except:
+		files = glob.glob(os.path.join(directory,'*fits'))
+		res = [fits.open(f)[0].header for f in files]
+
+	for i,f in enumerate(files):
+		res[i]['_LOCFILE'] = f
+		res[i]['LOCFILE'] = os.path.basename(f)
+
+	if len(set([r['INSTRUME'] for r in res]))>1 and instrument is None:
+		print('please specify instrument from', str(list(set([r['INSTRUME'] for r in res]))))
+		return
+
+	if not instrument is None:
+		res = [r for r in res if r['INSTRUME']==instrument]
+
+	res = Table(res)
+
+	return _updateHeaders(res, sorted_by=sorted_by, verbose=verbose)
+
 def _updateHeaders(headers, verbose=False, sorted_by=None, addBib=True):
 	"""
 	takes a astropy Table of list of FITS headers of reduced GRAVITY files, and add some keywords for clarity 
@@ -164,7 +188,11 @@ def _updateHeaders(headers, verbose=False, sorted_by=None, addBib=True):
 	# -- round bselines (no need for mm precision):
 	headers['B_MIN'] = np.int_(headers['BASE_MIN'])
 	headers['B_MAX'] = np.int_(headers['BASE_MAX'])
-	cols = [#'ARCFILE', 
+	if 'LOCFILE' in headers.colnames:
+		cols = ['LOCFILE']
+	else:
+		cols = []
+	cols += [#'ARCFILE', 
 			'OBJECT', 'DATE-OBS', 'VISCAL', 'PROG_ID', 'TCONFIG', 'B_MIN', 'B_MAX', 'SEEING', 'TAU0_MS']
 
 	if headers['INSTRUME'][0]=='GRAVITY':
