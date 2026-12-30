@@ -162,7 +162,11 @@ def surface(N, Rpole, Mass, w, Tpole, incl=0, pa=0, beta=0.25, verbose=False,
     
     res['R'], res['g/gpole'], res['logg'], res['V'], res['dR/dcolat'] = \
         RGcola(res['colat'], Rpole, Mass, w, verbose=verbose, alpha_drot=alpha_drot)
-    
+
+    res['_omegaCrit'] = np.sqrt(8/27*CONST.G*(Mass*U.Msun).to(U.kg)/(Rpole*U.Rsun).to(U.m)**3) # in 1/s
+    res['_Rpole'] = Rpole
+    res['_Tpole'] = Tpole
+    res['_vrad'] = vgamma    
     #print(f"{min(res['g/gpole'])} -> {max(res['g/gpole'])}")
 
     res['Teff'] = (Tpole*(res['g/gpole'])**beta).value
@@ -213,23 +217,22 @@ def surface(N, Rpole, Mass, w, Tpole, incl=0, pa=0, beta=0.25, verbose=False,
 
     if type(vpuls)==dict:
         # non radial, {(l,m):amplitude_km/s} or {(l,m):(amplitude_km/s, phase_in_lon_rad)}
-        
         for l,m in vpuls:
             if type(vpuls[(l,m)])==tuple or type(vpuls[(l,m)])==list:
                 amp, phi = vpuls[(l,m)]
             else:
                 amp = vpuls[(l,m)]
                 phi = 0
-            z = np.cos(m*(res['lon']-phi))*assoc_legendre_p(l, m, np.cos(res['colat']))
+            z = np.cos(m*res['lon']-phi)*assoc_legendre_p(l, m, np.cos(res['colat']))
             z *= amp/np.max(np.abs(z))
             #print(res['lon'].shape, res['colat'].shape, res['vx'].shape, res['nx'].shape, z.shape)
-            res['vpulsx'] -= res['nx']*z[0]
-            res['vpulsy'] -= res['ny']*z[0]
-            res['vpulsz'] -= res['nz']*z[0]
+            res['vpulsx'] += res['nx']*z[0]
+            res['vpulsy'] += res['ny']*z[0]
+            res['vpulsz'] += res['nz']*z[0]
     else:
-        res['vpulsx'] -= res['nx']*vpuls
-        res['vpulsy'] -= res['ny']*vpuls
-        res['vpulsz'] -= res['nz']*vpuls
+        res['vpulsx'] += res['nx']*vpuls
+        res['vpulsy'] += res['ny']*vpuls
+        res['vpulsz'] += res['nz']*vpuls
 
     res['vx'] = res['vrotx'] + res['vpulsx'] + vgamma
     res['vy'] = res['vroty'] + res['vpulsy'] + vgamma
@@ -390,7 +393,7 @@ def Imudata(savedata=False):
             pickle.dump(data, f)
     return data 
 
-def addFluxImu(star, wl, plot=False, verbose=False, plines=None, spectralGrid=None):
+def addFluxImu(star, wl, plot=False, verbose=False, plines=None, spectralGrid=None, ldLines=0):
     """
     add broad band flux to a model dict "star" for the wavelength vector "wl"
 
@@ -440,7 +443,8 @@ def addFluxImu(star, wl, plot=False, verbose=False, plines=None, spectralGrid=No
 
         # -- LD correction, base on SATLAS models
         alpha = np.interp(wl, _imudata[i0]['alpha'][0], _imudata[i0]['alpha'][1])
-        # allow correction in lines
+
+        # correction in analytical lines
         dalpha = 0
         if not plines is None:
             for l in plines:
@@ -452,19 +456,14 @@ def addFluxImu(star, wl, plot=False, verbose=False, plines=None, spectralGrid=No
                         dalpha = l['alpha']*(0.5*l['lorentzian']/1000)**2/\
                             ((star['doppler wl'] - l['wl0'])**2+(0.5*l['lorentzian']/1000)**2)
 
-        star['ld'][w] = star['nz'][w][:,None]**(alpha[None,:]+dalpha)
-        # -- flux normalisation 
-        star['ld'][w] /= norma(alpha[None,:]+dalpha)
-        
         if type(spectralGrid)==str and spectralGrid.lower()=='phoenix': # -- phoenix models
             from pmoired import phoenix
-
             phoe = phoenix.interpolator(Teff=t, logg=lg, metal=phoenix._ip_data['metal'], type='flux')
-            try:
-                star['flux'][w] = np.interp(star['doppler wl'][w,:], phoenix._ip_data['WL'], phoe)
-            except:
-                print('!', t, lg, type(phoe))
-
+            star['flux'][w] = np.interp(star['doppler wl'][w,:], phoenix._ip_data['WL'], phoe)
+            if ldLines!=0:
+                f0 = np.median(star['flux'][w], axis=1)
+                dalpha = ldLines*(star['flux'][w] - f0[:,None])/f0[:,None]
+                #print('!', dalpha.shape, star['ld'][w].shape)
         elif type(spectralGrid)==str and spectralGrid.lower()=='atlas9': # -- Kurucz models, low resolution
             f0 = 10**np.interp(np.log10(wl), 
                     np.log10(_imudata[i0]['WAVEL']), 
@@ -484,6 +483,10 @@ def addFluxImu(star, wl, plot=False, verbose=False, plines=None, spectralGrid=No
         else:
             star['flux'][w] = (2*CONST.h*CONST.c**2/(star['doppler wl'][w,:]*1e-6*U.m)**5/
                 (np.exp((CONST.h*CONST.c/(star['doppler wl'][w,:]*1e-6*U.m*CONST.k_B*t)).value)-1)).value
+
+        star['ld'][w] = star['nz'][w][:,None]**(alpha[None,:]+dalpha)
+        # -- flux normalisation 
+        star['ld'][w] /= norma(alpha[None,:]+dalpha)
 
     # -- visible to observer:
     w = star['nz']>=0
@@ -519,7 +522,7 @@ def addFluxImu(star, wl, plot=False, verbose=False, plines=None, spectralGrid=No
                                          (2*(l['gaussian']/1000/2.35482)**2))
                 elif 'lorentzian' in l:
                     tmp = l['f']*(0.5*l['lorentzian']/1000)**2/\
-                        ((star['doppler wl'] - l['wl0'])**2+(0.5*l['lorentzian']/1000)**2)
+                        ((star['doppler wl'][w,:] - l['wl0'])**2+(0.5*l['lorentzian']/1000)**2)
 
             star['flux'][w,:] *= 1+tmp
             # star['spectrum'] += np.sum(star['ld'][w]*star['proj dS'][w][:,None]*tmp, axis=0)/\
@@ -578,7 +581,7 @@ def addFluxImu(star, wl, plot=False, verbose=False, plines=None, spectralGrid=No
     return star
 
 Ncolat= 51
-def Vrota(u, v, wl, param, plot=False, fullOutput=False, imFov=None, imPix=None, imX=0, imY=0, imN=None,):
+def Vrota(u, v, wl, param, plot=False, fullOutput=False, imFov=None, imPix=None, imX=0, imY=0, imN=None, verbose=False, ldLines=0):
     """
     compute complex visibilities for rotating star
 
@@ -609,7 +612,7 @@ def Vrota(u, v, wl, param, plot=False, fullOutput=False, imFov=None, imPix=None,
             https://phoenix.astro.physik.uni-goettingen.de/
 
     - 'rota alpha drot': differential rotation: alpha = (Omega_eq - Omega_pole)/Omega_eq
-        can be >0 or <0. 
+        can be >0 or <0. Sun is ~0.2 for instance
 
     result: complex visibility (np.array of dimension N x M)
 
@@ -631,6 +634,7 @@ def Vrota(u, v, wl, param, plot=False, fullOutput=False, imFov=None, imPix=None,
     if 'rota vpuls' in param:
         vpuls = param['rota vpuls']
     else:
+        print('0 vpuls')
         vpuls = 0
 
     if 'rota vrad' in param:
@@ -643,15 +647,18 @@ def Vrota(u, v, wl, param, plot=False, fullOutput=False, imFov=None, imPix=None,
     else:
         alpha_drot = 0
     #print(f"{alpha_drot=}")
+    try:
+        V = {k:param[k] for k in param if k.startswith('rota vamp')}
+    except:
+        print(f"{param=}")
+        V = {}
 
-
-    V = {k:param[k] for k in param if k.startswith('rota vamp')}
     if len(V)>0:
-        vpuls = {}
+        vpuls = {(0,0):vpuls}
         for k in V:
-            l,m = int(k.split(' ')[1]), int(k.split(' ')[2])
-            if k.replace('rota amp', 'rota lon0') in param:
-                vpuls[(l,m)] = (param[k], param[k.replace('rota amp', 'rota lon0')]*np.pi/180)
+            l,m = int(k.split(' ')[2]), int(k.split(' ')[3])
+            if k.replace('rota vamp', 'rota lon0') in param:
+                vpuls[(l,m)] = (param[k], param[k.replace('rota vamp', 'rota lon0')]*np.pi/180)
             else:
                 vpuls[(l,m)] = param[k]
         #print(vpuls)
@@ -742,12 +749,16 @@ def Vrota(u, v, wl, param, plot=False, fullOutput=False, imFov=None, imPix=None,
     tmp = {k:param[k] for k in param if k.startswith('line_')}
 
     if 'rota spectral grid' in param:
+        if verbose:
+            print('found lines')
         spectralGrid = param['rota spectral grid']
     else:
+        if verbose:
+            print('no lines')
         spectralGrid = None
 
     # == add flux (lines) and limb darkening 
-    star = addFluxImu(star, wl, plines=plines, spectralGrid=spectralGrid)
+    star = addFluxImu(star, wl, plines=plines, spectralGrid=spectralGrid, ldLines=ldLines)
 
     # -- visible points
     w = star['nz']>=0
@@ -765,9 +776,8 @@ def Vrota(u, v, wl, param, plot=False, fullOutput=False, imFov=None, imPix=None,
                               v[:,None,None]*(star['y_mas'][w][None,:,None]+y0))/wl[None,None,:])
 
     # -- complex visibilities
-    vis = np.sum(flx[None,:,:]*vis, axis=1)/np.sum(flx, axis=0)[None,:]
-    # -- SED
-    flx = np.sum(flx, axis=0)
+    vis0 = np.sum(flx, axis=0) # SED
+    vis = np.sum(flx[None,:,:]*vis, axis=1)/vis0[None,:]
 
     if not imFov is None:
         # -- find the shape of the star in polar coordinates
@@ -799,28 +809,22 @@ def Vrota(u, v, wl, param, plot=False, fullOutput=False, imFov=None, imPix=None,
                     d2 = 1/(dr2 + (x-x0-star['x_mas'][w])**2 + (y-y0-star['y_mas'][w])**2)
                     k = np.argsort(d2)[::-1]
 
-                    # -- no need to take into account the surface of the node here
-                    # -- the x,y grid provide the sampling
-
-                    # -- closest neighbor        
-                    #cube[:,j,i] = star['flux'][w][k[0],:]*star['ld'][w][k[0],:]
-                
                     # -- interpolation
                     norm = 0
                     for l in range(n):
+                        # -- do NOT use dS here! the x,y grid provide the sampling
                         cube[:,j,i] += d2[k[l]]*star['flux'][w][k[l],:]*star['ld'][w][k[l],:] 
                         norm += d2[k[l]]
                     cube[:,j,i] /= norm
                 else:
                     null +=1
-        #print(f"null points: {100*null/(len(X)*len(Y)):.1f}%")           
     else:
         _X, _Y, cube = None, None, None
 
     if fullOutput:
         # -- visibility, total spectrum (SED), x, y, cube, 
-        #.      0.   1.   2.  3.  4,     5
-        return vis, flx, _X, _Y, cube, star['spectrum']
+        #.      0.   1.    2.  3.   4,     5
+        return vis, vis0, _X, _Y, cube, star['spectrum']
     else:
         # -- only (complex) visibility
         return vis
